@@ -4,10 +4,11 @@ import path from 'node:path'
 import net from 'node:net'
 import crypto from 'node:crypto'
 import { createModelRuntime, createRuntimeStores } from '../../src/core/runtime.js'
+import { defaultEffortFor, effortsFor } from '../../src/effort.js'
 import { generateKey, rankLanAddresses, startForwardServer, startLanRelay } from '../../src/forward.js'
 import { isLoopbackHost } from '../../src/trust.js'
 import { isModelHidden } from '../../src/store.js'
-import { commitsAnswer } from '../../src/adapter.js'
+import { commitsAnswer, describe } from '../../src/adapter.js'
 import { createManagement, panelPasswordState } from './management.mjs'
 import { createChannelRuntime } from './channels/runtime.mjs'
 import {
@@ -547,6 +548,23 @@ export async function startStandalone({
           input_modalities: row.vision === true ? ['text', 'image'] : ['text'],
           ...row.context_window === undefined && row.contextWindow !== undefined
             ? { context_window: row.contextWindow } : {},
+          /**
+           * 2026-11-29 补齐（「/v1/models 字段审计」的 combo 收尾）：插件侧
+           * `src/core/completion.js` 对每一行都会给 `description` 与
+           * `max_output_tokens`，独立版此前漏了这两项 ⇒ 调用方拿到的 combo 行
+           * 「有 name 没说明」，链里有哪些成员完全看不出来（`describe()` 对
+           * combo 会写「N-model chain: a -> b -> …」）。efforts 两个字段同理，
+           * combo 行也要带上 —— 与 real 行同构，消费端不用分叉处理。
+           */
+          ...(() => {
+            const line = describe(row, settings.get())
+            return line === '' ? {} : { description: line }
+          })(),
+          ...row.maxOutput === undefined ? {} : { max_output_tokens: row.maxOutput },
+          ...effortsFor(row, undefined, settings.get().defaultMaxTokens) === undefined ? {} : {
+            x_ofm_efforts: effortsFor(row, undefined, settings.get().defaultMaxTokens).map(effort => effort.id),
+            x_ofm_effort_default: defaultEffortFor(row),
+          },
         }))
         return [...real, ...combosRows]
       },

@@ -496,6 +496,9 @@ window.__ModuleLoader__.load({
         'routing.newChain': '新建链路',
         'routing.name': '名称',
         'routing.namePlaceholder': '例如：主力线路',
+        'routing.customId': '自定义 ID（可选）',
+        'routing.customIdPlaceholder': '例如：main-chain',
+        'routing.customIdHint': '留空则由名称自动生成；只允许小写字母、数字、连字符',
         'routing.strategy': '策略',
         'routing.strategy.fallback': '顺序降级',
         'routing.strategy.roundRobin': '轮询',
@@ -990,6 +993,9 @@ window.__ModuleLoader__.load({
         'routing.newChain': 'New chain',
         'routing.name': 'Name',
         'routing.namePlaceholder': 'e.g. primary lane',
+        'routing.customId': 'Custom ID (optional)',
+        'routing.customIdPlaceholder': 'e.g. main-chain',
+        'routing.customIdHint': 'Leave empty to derive from the name; lowercase letters, digits and hyphens only',
         'routing.strategy': 'Strategy',
         'routing.strategy.fallback': 'Fallback',
         'routing.strategy.roundRobin': 'Round-robin',
@@ -5661,6 +5667,11 @@ window.__ModuleLoader__.load({
     function ChainEditor(props) {
       const { t, chain, models, onSave, onCancel, ctx } = props
       const [name, setName] = useState(chain.name ?? '')
+      // 自定义 ID（2026-11-29）：留空 = 自动从名称派生（老行为）；填了 = 原样采用。
+      // 显示时去掉 combo: 前缀（用户敲的是「裸名」），保存时由后端补前缀并校验。
+      const [customId, setCustomId] = useState(
+        typeof chain.id === 'string' && chain.id.startsWith('combo:') && !/^combo:u-[0-9a-f]{16}$/.test(chain.id)
+          ? chain.id.slice('combo:'.length) : '')
       const [strategy, setStrategy] = useState(chain.strategy === 'round-robin' ? 'round-robin' : 'fallback')
       const [stickyLimit, setStickyLimit] = useState(String(chain.stickyLimit ?? 1))
       const [enabled, setEnabled] = useState(chain.enabled !== false)
@@ -5700,7 +5711,9 @@ window.__ModuleLoader__.load({
         try {
           const limit = Number(stickyLimit)
           await onSave({
-            ...chain.id === undefined ? {} : { id: chain.id },
+            // 自定义 ID 为空 ⇒ 不带 id 字段，后端按名称自动派生（老行为）。
+            // 非空 ⇒ 原样上送（后端 `customComboId` 校验，非法会被归一回派生值）。
+            ...(typeof customId === 'string' && customId.trim() !== '' ? { id: 'combo:' + customId.trim().toLowerCase() } : {}),
             name,
             models: members,
             strategy,
@@ -5718,6 +5731,15 @@ window.__ModuleLoader__.load({
               className: 'ofm_input', value: name, placeholder: t('routing.namePlaceholder'), disabled: busy,
               onChange: event => setName(event.target.value),
             })),
+          h('div', { className: 'ofm_field', style: { flex: '1 1 220px' } },
+            h('span', null, t('routing.customId')),
+            h('input', {
+              className: 'ofm_input', value: customId,
+              placeholder: t('routing.customIdPlaceholder'), disabled: busy,
+              // 只允许小写字母/数字/连字符，别的字符根本进不来（校验在后端兜底）。
+              onChange: event => setCustomId(event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '')),
+            }),
+            h('span', { className: 'ofm_sec_hint' }, t('routing.customIdHint'))),
           h('div', { className: 'ofm_field' },
             h('span', null, t('routing.strategy')),
             h('div', { className: 'ofm_seg', role: 'group' },

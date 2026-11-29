@@ -122,6 +122,29 @@ export function comboId(name) {
 }
 
 /**
+ * 一个**显式自定义 ID** 的合法形态（2026-11-29 用户要求「链路 ID 可自定义」）。
+ *
+ * 规则刻意保守 —— 这个 ID 会成为 OpenAI 兼容网关里的 `model` 字段，调用方
+ * （Cherry Studio、curl、各种 SDK）与 HTTP 路径都要原样携带它：
+ * - `combo:` 前缀**必带**（不带则自动补上）：它是插件自己的命名空间，防止
+ *   与真实模型 id / 渠道行撞名（`parseProviderModelId` 依赖这个约定）；
+ * - 只允许小写字母 / 数字 / 连字符（与 `comboId` 的 slug 规则一致），长度
+ *   3–48，不能全空 —— 保证跨端（URL path、JSON、日志）都安全；
+ * - 不做「自动 slug 化」：用户敲什么就是什么（规范化为小写），敲了非法字符
+ *   由 UI/接口直接拒绝并说明原因，而不是悄悄改名 —— 悄悄改名正是这次
+ *   「ID 丑」问题的反面（`combo:u-<hash>` 用户既看不懂也记不住）。
+ *
+ * @returns {string} 合法的完整 id（带 `combo:` 前缀）；不合法返回 `''`。
+ */
+export function customComboId(value) {
+  const raw = String(value ?? '').trim().toLowerCase()
+  const body = raw.startsWith(COMBO_PREFIX) ? raw.slice(COMBO_PREFIX.length) : raw
+  if (!/^[a-z0-9][a-z0-9-]{2,47}$/.test(body)) return ''
+  if (body.endsWith('-')) return ''
+  return `${COMBO_PREFIX}${body}`
+}
+
+/**
  * Coerce the stored settings value into a list of well-formed combos.
  *
  * A stored combo is user input that survived a JSON file, so every field is
@@ -136,7 +159,18 @@ export function normalizeCombos(raw) {
   const out = []
   for (const row of rows) {
     if (row === null || typeof row !== 'object') continue
-    const id = typeof row.id === 'string' && row.id.startsWith(COMBO_PREFIX) ? row.id : comboId(row.name ?? row.id)
+    /**
+     * id 的来源优先级（2026-11-29）：
+     * ① 显式 `id` 且能通过 `customComboId` 校验 ⇒ **原样采用**（用户自定义）；
+     * ② 显式 `id` 但不合法 ⇒ 回落 name 派生（不让一条坏 id 毁掉整次保存）；
+     * ③ 无 id ⇒ 沿用 name 派生（老行为：兼容既有账本与设置文件）。
+     */
+    let id = ''
+    if (typeof row.id === 'string' && row.id.startsWith(COMBO_PREFIX)) {
+      id = customComboId(row.id) || comboId(row.name ?? row.id)
+    } else {
+      id = comboId(row.name ?? row.id)
+    }
     if (id === '' || seen.has(id)) continue
     const models = [...new Set((Array.isArray(row.models) ? row.models : [])
       .map(value => String(value ?? '').trim())

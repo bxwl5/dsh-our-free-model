@@ -66,7 +66,7 @@ process.env.OUR_FREE_MODEL_BASE = `http://127.0.0.1:${server.address().port}`
 const { FreeModelAdapter, ROUTE_MAIN } = await import('../src/adapter.js')
 console.log('[probe] static fn type:', typeof FreeModelAdapter.classifyStreamOutcomes, '| url:', import.meta.url)
 const { buildCatalog } = await import('../src/catalog.js')
-const { buildComboCatalog, normalizeCombos, comboId, comboChain, advanceComboCursor } = await import('../src/combos.js')
+const { buildComboCatalog, normalizeCombos, comboId, customComboId, comboChain, advanceComboCursor } = await import('../src/combos.js')
 
 const MODELS = ['deepseek-v4-flash-free', 'mimo-v2.5-free', 'mimo-v2.6-flash-free']
 const COMBO_ID = 'combo:failover'
@@ -148,6 +148,22 @@ await check('non-Latin chain names survive normalization and a JSON settings rou
   assert.deepEqual(normalizeCombos(JSON.parse(JSON.stringify(rows))), rows)
   assert.equal(comboId('My Fast Chain'), 'combo:my-fast-chain', 'existing ASCII ids stay stable')
   assert.equal(comboId('  '), '', 'an empty name still has no identity')
+  // ── 自定义 ID（2026-11-29）：显式 id 原样采用，非法 id 回落派生 ──
+  assert.equal(customComboId('main-chain'), 'combo:main-chain', '裸名自动补前缀')
+  assert.equal(customComboId('combo:main-chain'), 'combo:main-chain', '带前缀原样保留')
+  assert.equal(customComboId('ab'), '', '太短拒绝')
+  assert.equal(customComboId('-abc'), '', '开头连字符拒绝')
+  assert.equal(customComboId('abc-'), '', '结尾连字符拒绝')
+  assert.equal(customComboId('主力线路'), '', '非 ASCII 拒绝（不能悄悄改名）')
+  assert.equal(customComboId('a'.repeat(49)), '', '超长拒绝')
+  const custom = normalizeCombos([
+    { id: 'combo:my-chain', name: '我的链', models: MODELS.slice(0, 1) },
+    { id: 'combo:BAD ID!', name: '坏 ID', models: MODELS.slice(1, 2) },
+    { name: '自动派生 主力', models: MODELS.slice(0, 1) },
+  ])
+  assert.equal(custom[0].id, 'combo:my-chain', '合法自定义 id 原样采用')
+  assert.ok(custom[1].id.startsWith('combo:'), '非法自定义 id 回落到派生（不毁掉保存）')
+  assert.ok(custom[2].id.startsWith('combo:u-'), '无 id 仍按名称派生（老行为不变）')
 })
 
 await check('mixed-lane chains retain composite member ids and advertise the capability intersection (#372)', () => {

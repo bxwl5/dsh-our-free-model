@@ -118,9 +118,17 @@ export function Routing({ host, active }: { host: Host; active: boolean }) {
           chain={draft} candidates={candidates} busy={busy} host={host}
           onCancel={() => { setDraft(undefined); setNotice('') }}
           onSave={row => void run(async () => {
-            const known = (chains ?? []).some(chain => chain.id === row.id)
-            const rows = known ? chains.map(chain => chain.id === row.id ? row : chain) : [...(chains ?? []), row]
-            await write(rows, '链路已保存。')
+            /**
+             * ID 重命名的替换语义（2026-11-29）：用户改了自定义 ID 后，`row.id`
+             * 与原链不同 —— 按 id 找不到 ⇒ 会被当成**新链追加**，旧链残留。
+             * 所以这里额外记住「编辑起点」的旧 id（编辑器开合时暂存），存在则
+             * 先按旧 id 删掉再落新行，实现真正的改名。
+             */
+            const originalId = draft?.id ?? ''
+            const renamed = originalId !== '' && originalId !== row.id
+            const rest = (chains ?? []).filter(chain => chain.id !== row.id && !(renamed && chain.id === originalId))
+            const rows = [...rest, row]
+            await write(rows, renamed ? '链路已改名并保存。' : '链路已保存。')
           })}
         />
         : <Card className="routing-card">
@@ -183,6 +191,12 @@ function ChainEditor({ chain, candidates, busy, host, onSave, onCancel }: {
   onCancel: () => void
 }) {
   const [name, setName] = useState(chain.name ?? '')
+  // 自定义 ID（2026-11-29，与插件端 ChainEditor 同款）：留空 = 按名称自动派生；
+  // 自动派生的 `combo:u-<hash>` 不回填（那串哈希正是用户嫌丑的东西）。
+  const [customId, setCustomId] = useState(
+    chain.id !== '' && chain.id.startsWith('combo:') && !/^combo:u-[0-9a-f]{16}$/.test(chain.id)
+      ? chain.id.slice('combo:'.length) : '')
+  const [idError, setIdError] = useState('')
   const [strategy, setStrategy] = useState<RoutingChain['strategy']>(chain.strategy === 'round-robin' ? 'round-robin' : 'fallback')
   const [stickyLimit, setStickyLimit] = useState(String(chain.stickyLimit ?? 1))
   const [enabled, setEnabled] = useState(chain.enabled !== false)
@@ -245,6 +259,14 @@ function ChainEditor({ chain, candidates, busy, host, onSave, onCancel }: {
         <label className="field-label" htmlFor="routing-name">名称</label>
         <Input id="routing-name" value={name} placeholder="例如：主力线路" disabled={busy}
           onChange={event => setName(event.target.value)} />
+      </div>
+
+      <div className="routing-field routing-field-grow">
+        <label className="field-label" htmlFor="routing-custom-id">自定义 ID（可选）</label>
+        <Input id="routing-custom-id" value={customId} placeholder="例如：main-chain" disabled={busy}
+          className={idError !== '' ? 'is-invalid' : undefined}
+          onChange={event => { setCustomId(event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '')); setIdError('') }} />
+        <span className="footnote">{idError !== '' ? idError : '留空则由名称自动生成；只允许小写字母、数字、连字符'}</span>
       </div>
 
       <div className="routing-field">
@@ -311,10 +333,24 @@ function ChainEditor({ chain, candidates, busy, host, onSave, onCancel }: {
       </div>}
 
     <div className="routing-foot">
-      <Button disabled={busy || !canSave} onClick={() => onSave({
-        ...chain, name: name.trim(), strategy, stickyLimit: Math.max(1, Math.min(100, Number(stickyLimit) || 1)),
-        enabled, models: members,
-      })}><Save size={15} />保存链路</Button>
+      <Button disabled={busy || !canSave} onClick={() => {
+        // 与插件端同一条规则（src/combos.js customComboId）：3–48 位小写字母/数字/连字符，
+        // 不能以连字符开头或结尾。非法则就地提示、不发请求 —— 后端虽会回落派生，
+        // 但「悄悄改名」正是这次要消灭的行为。
+        const raw = customId.trim()
+        if (raw !== '' && !/^[a-z0-9][a-z0-9-]{1,46}[a-z0-9]$|^[a-z0-9]{3}$/.test(raw)) {
+          setIdError('ID 需为 3–48 位小写字母、数字或连字符，且不以连字符开头/结尾')
+          return
+        }
+        onSave({
+          // 自定义 ID 为空 ⇒ 保留原 id（编辑既有链）或空串（新建，后端按名称派生）；
+          // 非空 ⇒ 原样上送（带 combo: 前缀），后端 customComboId 再校验一次。
+          ...chain, name: name.trim(),
+          id: raw === '' ? (chain.id === '' ? '' : chain.id) : 'combo:' + raw,
+          strategy, stickyLimit: Math.max(1, Math.min(100, Number(stickyLimit) || 1)),
+          enabled, models: members,
+        })
+      }}><Save size={15} />保存链路</Button>
       <button type="button" className="text-button" disabled={busy} onClick={onCancel}>取消</button>
     </div>
   </Card>
