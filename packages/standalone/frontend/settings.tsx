@@ -95,7 +95,7 @@ export function Settings({ summary, host, active }: { summary: Summary; host: Ho
           {toggle('exposeRegionModels', '显示地区受限模型', '保留受当前出口地区限制的模型供客户端选择。')}
           {toggle('hideFreeModels', visibility.hideFree, '仅从选择器和 API 模型清单隐藏，保留历史模型调用。')}
           {toggle('streamRecovery', '自动恢复断流', '允许从已生成的检查点继续回答。')}
-          {numeric('defaultMaxTokens', '单次最大输出 Token', '512–131072，实际输出还受模型能力限制。', 512, 131072)}
+          {numeric('defaultMaxTokens', '单次最大输出 Token', '512–524288；实际输出仍受各模型能力上限约束。', 512, 524288)}
         </Card>
         <Card className="settings-card"><div className="settings-card-heading"><RefreshCw size={16} /><div><h2>模型刷新</h2><p>管理模型清单的周期更新与探测。</p></div></div>
           {numeric('probeIntervalMinutes', '刷新间隔（分钟）', '1–1440 分钟，保存后重新安排下一轮。', 1, 1440)}

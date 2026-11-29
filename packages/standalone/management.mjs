@@ -97,7 +97,11 @@ function readBody(req, limit = MAX_BODY_BYTES) {
 function validateSettings(patch) {
   const visibility = validateModelVisibility(patch)
   const booleans = new Set(['enabled', 'exposeRegionModels', 'streamRecovery', 'standaloneProbe', 'standaloneLanEnabled'])
-  const numbers = { probeIntervalMinutes: [1, 1440], defaultMaxTokens: [512, 131072], standaloneLanPort: [0, 65535] }
+  // defaultMaxTokens 上限 524288（2026-11-29 用户要求）：131072 是老默认，
+  // 而 autoclaw（393216）等渠道的上游输出上限早已超过它 —— 用户设 524288
+  // 让长输出任务跑满；每渠道实际生效值仍被 `Math.min(entry.maxOutput, …)`
+  // 的双端钳制保护，不会把上限打到拒绝请求的渠道上。
+  const numbers = { probeIntervalMinutes: [1, 1440], defaultMaxTokens: [512, 524288], standaloneLanPort: [0, 65535] }
   const result = {}
   for (const [key, value] of Object.entries(patch)) {
     if (Object.hasOwn(visibility, key)) { result[key] = visibility[key]; continue }
@@ -137,7 +141,7 @@ export function managementSettings(value) {
     standaloneLanEnabled: value.standaloneLanEnabled === true,
     standaloneLanPort: value.standaloneLanPort ?? 0,
     probeIntervalMinutes: value.probeIntervalMinutes ?? 15,
-    defaultMaxTokens: value.defaultMaxTokens ?? 32768,
+    defaultMaxTokens: value.defaultMaxTokens ?? 524288,
     combos: Array.isArray(value.combos) ? value.combos : [],
   }
 }

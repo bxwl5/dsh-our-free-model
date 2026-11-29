@@ -1399,7 +1399,9 @@ function sanitizeSettings(patch, current) {
   positive('probeIntervalMinutes', 15)
   // 2026-11-08 终审 A6 清理：feedPollMinutes/updateCheckHours 属已删的公告中心
   // 与自更新器——规整分支删除（残留键不再被读取，见下方 DELETE_STALE_KEYS）。
-  positive('defaultMaxTokens', 32768)
+  // 兜底值与 store.js 的默认同源（2026-11-29 提到 524288；positive() 只在
+  // 设置里没有该键或值非法时使用，已合法写入的值原样保留）。
+  positive('defaultMaxTokens', 524288)
   // B5 残留清理：历史版本写进 settings 的已删功能键，读到即剥除。
   for (const stale of ['feedUrl', 'feedPollMinutes', 'updateCheckHours', 'updateNotifiedFor', 'announcementsAcked', 'installedVersion', 'hideEacModels', 'hideChannelModels', 'notifyOs', 'aggregate']) {
     delete next[stale]
@@ -1886,7 +1888,7 @@ function publicSettings(settings, forwardInfo, egressInfo) {
     enabled: settings.enabled !== false,
     exposeRegionModels: settings.exposeRegionModels !== false,
     probeIntervalMinutes: settings.probeIntervalMinutes ?? 15,
-    defaultMaxTokens: settings.defaultMaxTokens ?? 32768,
+    defaultMaxTokens: settings.defaultMaxTokens ?? 524288,
     reloadedAt: settings.reloadedAt ?? 0,
     reloadCount: settings.reloadCount ?? 0,
     autoReloadWatch: settings.autoReloadWatch === true,

@@ -181,7 +181,15 @@ export const SETTINGS_INITIAL = {
     relay: { enabled: false, host: '127.0.0.1', port: 18326, key: '' },
   },
   /** Cap a turn's output so a slow lane cannot run away. */
-  defaultMaxTokens: 32768,
+  /**
+   * 单次输出上限的**默认值**（2026-11-29 由 32768 提到 524288，用户要求）。
+   *
+   * ⚠️ 这是「设置里的上限」，不是「发给上游的数值」：实际生效值永远是
+   * `Math.min(entry.maxOutput, defaultMaxTokens)`（`src/adapter.js` 的
+   * `ceiling`）—— 上游只接受 64K 的渠道照旧按 64K 发。524288 = 512K，
+   * 覆盖 autoclaw（393216）这类已实测超过 131072 的渠道。
+   */
+  defaultMaxTokens: 524288,
   /** 所有模型默认允许一次纯推理检查点续写，false 可关闭。 */
   streamRecovery: true,
   /** Token savers. Tool-output compaction is on by default — it is invisible to

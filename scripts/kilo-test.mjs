@@ -173,8 +173,12 @@ check('a verified-off family declares the full thinking menu, EAC shape',
 check('the auto-router declares the menu without the off rung it ignores',
   kiloRows.find(entry => entry.id === 'kilo-auto/free')?.efforts, ['low', 'medium', 'high'])
 check('menu models show a flat output ceiling (the level is the control, not a ladder)',
+  // 2026-11-29：默认输出上限 32768 → 524288 后，天花板不再被 32768 压平，
+  // 而是等于各模型 listing 声明的 max_completion_tokens（65536 / 262144）。
+  // 「扁平」的判据改为：每个模型 3 个 rung 数值相同（等级是线控，不是阶梯）。
   kiloRows.every(entry => Array.isArray(entry.budgets) && entry.budgets.length === 3
-    && entry.budgets.every(rung => rung.tokens === 32768)), true)
+    && new Set(entry.budgets.map(rung => rung.tokens)).size === 1
+    && entry.budgets[0].tokens === (entry.id === 'kilo-auto/free' ? 32768 : Math.min(524288, entry.id.includes('step-3.7-flash') ? 262144 : 65536))), true)
 check('the default effort is the menu top, as on the EAC lane',
   kiloRows.every(entry => entry.effortDefault === 'high'), true)
 

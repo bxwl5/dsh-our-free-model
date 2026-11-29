@@ -162,13 +162,13 @@ assert.equal(cumulative.requestFailures, 3)
 const savedSettings = {
   enabled: true, exposeRegionModels: true, streamRecovery: true, standaloneProbe: false,
   hideFreeModels: false,
-  defaultMaxTokens: 32768, probeIntervalMinutes: 15,
+  defaultMaxTokens: 524288, probeIntervalMinutes: 15,
 }
 const cleanDraft = settingsDraft(savedSettings)
 assert.equal(settingsChanged(cleanDraft, savedSettings), false)
 assert.deepEqual(validateSettingsDraft(cleanDraft).patch, savedSettings)
 for (const [field, valid, invalid] of [
-  ['defaultMaxTokens', ['512', '131072', ' 8192 '], ['', ' ', '511', '131073', '512.5', 'NaN', 'Infinity']],
+  ['defaultMaxTokens', ['512', '524288', ' 8192 '], ['', ' ', '511', '524289', '512.5', 'NaN', 'Infinity']],
   ['probeIntervalMinutes', ['1', '1440', '12'], ['', ' ', '0', '1441', '1.5', 'NaN', 'Infinity']],
 ]) {
   for (const value of valid) {
@@ -196,12 +196,12 @@ assert.deepEqual(synchronized.draft, editedDraft, '轮询更新基线，但不�
 assert.deepEqual(syncSettings({ saved: savedSettings, draft: cleanDraft }, nextSaved, true).draft,
   cleanDraft, '保存期间即使草稿恰好等于旧基线，也不能被轮询覆盖')
 assert.equal(settingsChanged(settingsDraft(synchronized.saved), synchronized.saved), false, '撤销恢复最新保存值')
-assert.equal(settingsChanged({ ...editedDraft, defaultMaxTokens: '32768', enabled: true }, savedSettings), false,
+assert.equal(settingsChanged({ ...editedDraft, defaultMaxTokens: '524288', enabled: true }, savedSettings), false,
   '改回原值不应继续提示未保存')
 assert.deepEqual(savedSettings, {
   enabled: true, exposeRegionModels: true, streamRecovery: true, standaloneProbe: false,
   hideFreeModels: false,
-  defaultMaxTokens: 32768, probeIntervalMinutes: 15,
+  defaultMaxTokens: 524288, probeIntervalMinutes: 15,
 }, '草稿操作不能改动输入配置')
 await verifyModelOperation()
 verifyChannelFilters()

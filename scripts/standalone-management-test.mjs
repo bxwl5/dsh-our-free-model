@@ -261,7 +261,7 @@ try {
     for (const body of [
       null, [], { enabled: 'false' }, { enabled: false, unknown: 1 },
       { forwardKey: 'injected' }, { standalonePort: 80 }, { defaultMaxTokens: 0 },
-      { defaultMaxTokens: 131073 }, { probeIntervalMinutes: 0 },
+      { defaultMaxTokens: 524289 }, { probeIntervalMinutes: 0 },
       { probeIntervalMinutes: 1441 }, { probeIntervalMinutes: '15' },
       { standaloneProbe: {} }, { enabled: false, probeIntervalMinutes: 0 },
       { hideFreeModels: 'true' }, { hideEacModels: 1 }, { hiddenModelIds: null },
