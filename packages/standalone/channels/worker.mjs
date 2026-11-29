@@ -75,7 +75,9 @@ async function models() {
   return toOpenAiModels(groups, views).map(row => ({
     ...row, channel: row.owned_by, vision: row.input?.includes('image') === true,
     context_window: row.context_window ?? infos.get(row.id)?.context?.contextWindow,
-    max_tokens: row.max_tokens ?? infos.get(row.id)?.defaultMaxTokens,
+    // 2026-11-29：未知时的兜底统一到 FALLBACK_MAX_OUTPUT（128000）——
+    // 与 src/channel-catalog.js 的渠道行兜底同值，消费端不再看到「无上限」。
+    max_tokens: row.max_tokens ?? infos.get(row.id)?.defaultMaxTokens ?? 128_000,
   }))
 }
 
