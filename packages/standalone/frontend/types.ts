@@ -1,4 +1,4 @@
-export type Page = 'overview' | 'models' | 'usage' | 'channels' | 'routing' | 'settings' | 'connection'
+export type Page = 'overview' | 'models' | 'usage' | 'channels' | 'routing' | 'custom' | 'settings' | 'connection'
 export interface Model {
   id: string
   name: string
@@ -108,6 +108,12 @@ export interface Host {
   saveCombos(combos: RoutingChain[]): Promise<{ combos: RoutingChain[]; usable: RoutingUsable[] }>
   /** 草稿链的能力交集预览（未保存的链也能算）。 */
   previewCombo(models: string[]): Promise<{ contextWindow?: number; maxOutput?: number; vision?: boolean } | null>
+  /** 读取自定义接口表（key 只回 label + tail 尾 4 位，明文永不回传）。 */
+  listCustomEndpoints(): Promise<{ endpoints: CustomEndpoint[] }>
+  /** 整表替换自定义接口；已存 key 不带明文则继承原值（见 CustomEndpointKey）。 */
+  saveCustomEndpoints(endpoints: CustomEndpointInput[]): Promise<{ endpoints: CustomEndpoint[] }>
+  /** 测连：已存 id 或表单裸参数（保存前验证）；上游失败也算 HTTP 200。 */
+  testCustomEndpoint(request: { id?: string; baseUrl?: string; protocol?: string; apiKey?: string; model?: string }): Promise<{ ok: boolean; detail?: string; error?: string }>
   /** 取 LAN 中继用的密钥（与本机 `forwardKey` 是两套，见 `LanState` 注释）。 */
   getLanKey(): Promise<string>
   /** 轮换 LAN 密钥（只影响中继，不动本机密钥）。 */
@@ -157,4 +163,54 @@ export interface RoutingUsable {
   contextWindow?: number
   maxOutput?: number
   vision?: boolean
+}
+
+/**
+ * 一条自定义接口（用户自备 Key 的 openai 兼容 / anthropic messages 上游）。
+ *
+ * 字段与插件端 `customEndpoints.list` 的 RPC 序列化一致；`apiKeys[].tail`
+ * 是密钥尾 4 位（脱敏），明文只存服务端文档（0600），永不回传。
+ */
+export interface CustomEndpoint {
+  id: string
+  name: string
+  /** 形如 `https://api.example.com/v1`（不带尾斜杠）。 */
+  baseUrl: string
+  /** `openai` = `/chat/completions`；`reasoning` = anthropic `/messages`。 */
+  protocol: 'openai' | 'reasoning'
+  apiKeys: CustomEndpointKey[]
+  /** key 选择策略：sequential = 恒用首个；round-robin = 按粘滞次数轮换。 */
+  strategy: 'sequential' | 'round-robin'
+  stickyLimit: number
+  enabled: boolean
+  models: CustomEndpointModel[]
+  createdAt: number
+}
+
+/** 一条 API Key 的脱敏视图（编辑器里「有新输入才算改」的依据）。 */
+export interface CustomEndpointKey {
+  id: string
+  label?: string
+  enabled: boolean
+  /** 密钥尾 4 位；不足 4 位时为 `****`。 */
+  tail?: string
+}
+
+/** 一条模型声明（目录手工维护；能力缺省不编造）。 */
+export interface CustomEndpointModel {
+  id: string
+  name?: string
+  contextWindow?: number
+  maxOutput?: number
+  inputModalities?: readonly ('text' | 'image')[]
+}
+
+/**
+ * 保存载荷里的一条接口。与 `CustomEndpoint` 的差别：`createdAt` 由服务端
+ * 权威（可不带）；key 表里**已存条目不带明文**（只有 id/label/enabled，
+ * 服务端按 id 继承原值），新增/重输的 key 才带 `key: '<明文>'`（或裸字符串）。
+ */
+export type CustomEndpointInput = Omit<CustomEndpoint, 'apiKeys' | 'createdAt'> & {
+  createdAt?: number
+  apiKeys: Array<({ id: string; key?: string; label?: string; enabled?: boolean } | string)>
 }

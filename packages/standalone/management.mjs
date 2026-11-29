@@ -7,6 +7,16 @@ import { structuralRejection } from '../../src/trust.js'
 import { publicModelVisibility, validateModelVisibility, isModelHidden } from '../../src/store.js'
 import { COMBO_MEMBER_LIMIT } from '../../src/combos.js'
 import { normalizeCombos, buildComboCatalog, isComboEntry } from '../../src/combos.js'
+import {
+  CUSTOM_ENDPOINTS_FILE,
+  loadCustomEndpoints,
+  normalizeBaseUrl,
+  normalizeCustomEndpoints,
+  probeCustomEndpoint,
+  redactKeysInText,
+  saveCustomEndpoints,
+  serializeCustomEndpointForRpc,
+} from './custom-endpoints.mjs'
 
 const PREFIX = '/api/management'
 const BOOTSTRAP_MS = 10 * 60_000
@@ -37,6 +47,25 @@ const SECURITY_HEADERS = {
 
 function fail(statusCode, message) {
   return Object.assign(new Error(message), { statusCode })
+}
+
+/**
+ * save 前的 key 继承（见 customEndpoints.save 路由内注释）：前端只持有脱敏
+ * 视图（label + tail），回传条目不带明文时按条目 id 并回原明文。
+ */
+function mergeCustomEndpointKeys(incoming, previous) {
+  if (previous === undefined || previous.apiKeys.length === 0) return incoming
+  if (!Array.isArray(incoming.apiKeys)) return incoming
+  const previousById = new Map(previous.apiKeys.map(entry => [entry.id, entry]))
+  const merged = incoming.apiKeys.map(item => {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) return item
+    if (typeof item.key === 'string' && item.key.trim() !== '') return item
+    if (typeof item.id !== 'string') return item
+    const old = previousById.get(item.id)
+    if (old === undefined) return item
+    return { ...item, key: old.key }
+  })
+  return { ...incoming, apiKeys: merged }
 }
 
 function matches(actual, expected) {
@@ -322,6 +351,11 @@ export function createManagement({
       throw fail(500, '无法保存设置，请检查数据目录权限和磁盘空间')
     }
   }
+  /**
+   * 自定义接口的**当前落盘真值**（读路径每次重读文件：与 /combos 每次读设置
+   * 同一 freshness 口径，多窗口编辑不互相覆盖）。
+   */
+  const customEndpointRows = () => loadCustomEndpoints(info().dataDir)
   const summary = () => {
     const state = runtime.state()
     const available = stores.availability.get()
@@ -581,6 +615,109 @@ export function createManagement({
         if (!controller.signal.aborted) throw fail(error.status === 404 ? 404 : error.code === 'TIMEOUT' ? 504 : 502, String(error.message ?? '模型测试失败'))
       } finally {
         res.removeListener('close', abort)
+      }
+    } else if (method === 'GET' && pathname === `${PREFIX}/customEndpoints.list`) {
+      json(res, 200, { endpoints: customEndpointRows().map(serializeCustomEndpointForRpc) })
+    } else if (method === 'POST' && pathname === `${PREFIX}/customEndpoints.save`) {
+      /**
+       * 整表替换（与插件端 RPC `customEndpoints.save` 同语义，也同 /combos）：
+       * id 缺失/不认识的条目 = 新增（分配 custom-<hex>）；内存里有、本次没带
+       * 的 = 删除。
+       *
+       * ⚠️ key 继承做在这一层：`list` 只回 tail 尾 4 位，前端没有明文 ——
+       * 编辑一条接口但不重输旧 key 时回传条目只有 id/label/enabled/tail，
+       * 直接 normalize 会把无明文条目当非法丢弃，一次保存清空整张 key 表。
+       * 规则：条目带非空明文以输入为准；不带明文且 id 对上已有条目 → 注入
+       * 原明文；前端没回传的 key = 用户删了它（整表替换语义不变）。
+       */
+      const body = await readBody(req)
+      if (!Array.isArray(body.endpoints)) throw fail(400, 'endpoints 必须是数组（整表替换）')
+      const dataDir = info().dataDir
+      const existing = loadCustomEndpoints(dataDir)
+      const existingById = new Map(existing.map(row => [row.id, row]))
+      const seenIds = new Set()
+      const next = []
+      for (const raw of body.endpoints) {
+        if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) continue
+        const incomingId = typeof raw.id === 'string' && raw.id.startsWith('custom-') ? raw.id : undefined
+        const id = incomingId !== undefined && existingById.has(incomingId)
+          ? incomingId
+          : (() => {
+            let generated = `custom-${crypto.randomBytes(4).toString('hex')}`
+            while (existingById.has(generated) || seenIds.has(generated)) generated = `custom-${crypto.randomBytes(4).toString('hex')}`
+            return generated
+          })()
+        if (seenIds.has(id)) continue
+        seenIds.add(id)
+        const merged = mergeCustomEndpointKeys(raw, existingById.get(id))
+        const [normalized] = normalizeCustomEndpoints([{ ...merged, id }])
+        if (normalized === undefined) continue
+        next.push({ ...normalized, createdAt: existingById.get(id)?.createdAt ?? normalized.createdAt })
+      }
+      try {
+        saveCustomEndpoints(dataDir, next)
+      } catch (error) {
+        throw fail(500, `写入 ${CUSTOM_ENDPOINTS_FILE} 失败: ${error instanceof Error ? error.message : String(error)}`)
+      }
+      json(res, 200, { endpoints: next.map(serializeCustomEndpointForRpc) })
+    } else if (method === 'POST' && pathname === `${PREFIX}/customEndpoints.setStrategy`) {
+      const body = await readBody(req)
+      if (typeof body.id !== 'string' || body.id === '') throw fail(400, 'id 必填')
+      if (body.strategy !== 'sequential' && body.strategy !== 'round-robin') throw fail(400, 'strategy 只能是 sequential 或 round-robin')
+      const dataDir = info().dataDir
+      const current = loadCustomEndpoints(dataDir)
+      const target = current.find(row => row.id === body.id)
+      if (target === undefined) throw fail(404, `接口 ${body.id} 不存在`)
+      const stickyRaw = typeof body.stickyLimit === 'number' ? body.stickyLimit : Number(body.stickyLimit)
+      const next = current.map(row => row.id === body.id
+        ? {
+          ...row,
+          strategy: body.strategy,
+          ...(Number.isFinite(stickyRaw) && stickyRaw >= 1 ? { stickyLimit: Math.min(1000, Math.trunc(stickyRaw)) } : {}),
+        }
+        : row)
+      try { saveCustomEndpoints(dataDir, next) } catch (error) {
+        throw fail(500, `写入 ${CUSTOM_ENDPOINTS_FILE} 失败: ${error instanceof Error ? error.message : String(error)}`)
+      }
+      const updated = next.find(row => row.id === body.id)
+      json(res, 200, { endpoint: updated === undefined ? undefined : serializeCustomEndpointForRpc(updated) })
+    } else if (method === 'POST' && pathname === `${PREFIX}/customEndpoints.test`) {
+      /**
+       * 测连：已存 id（用第一条 enabled key）或表单裸参数（baseUrl/protocol/
+       * apiKey，保存前验证，不落盘）。与插件端 RPC `customEndpoints.test`
+       * 同契约：返回 ok/message（脱敏后），上游失败也算 HTTP 200。
+       */
+      const body = await readBody(req)
+      let baseUrl
+      let protocol
+      let apiKey
+      if (typeof body.id === 'string' && body.id !== '') {
+        const target = loadCustomEndpoints(info().dataDir).find(row => row.id === body.id)
+        if (target === undefined) throw fail(404, `接口 ${body.id} 不存在`)
+        baseUrl = target.baseUrl
+        protocol = target.protocol
+        const firstKey = target.apiKeys.find(entry => entry.enabled !== false)
+        if (firstKey === undefined) throw fail(400, '该接口没有可用的 API Key')
+        apiKey = firstKey.key
+      } else {
+        baseUrl = normalizeBaseUrl(body.baseUrl)
+        if (baseUrl === undefined) throw fail(400, 'baseUrl 必须是可解析的 http(s) URL')
+        protocol = body.protocol === 'reasoning' ? 'reasoning' : 'openai'
+        if (typeof body.apiKey !== 'string' || body.apiKey.trim() === '') throw fail(400, 'apiKey 必填')
+        apiKey = body.apiKey.trim()
+      }
+      const probe = {
+        id: 'custom-test', name: 'test', baseUrl, protocol,
+        apiKeys: [{ id: 'key-test', key: apiKey, enabled: true }],
+        strategy: 'sequential', stickyLimit: 10, enabled: true,
+        models: typeof body.model === 'string' && body.model.trim() !== '' ? [{ id: body.model.trim() }] : [],
+        createdAt: Date.now(),
+      }
+      try {
+        const detail = await probeCustomEndpoint(probe)
+        json(res, 200, { ok: true, detail: redactKeysInText(detail, probe.apiKeys) })
+      } catch (error) {
+        json(res, 200, { ok: false, error: redactKeysInText(error instanceof Error ? error.message : String(error), probe.apiKeys) })
       }
     } else throw fail(404, '管理接口不存在')
   }

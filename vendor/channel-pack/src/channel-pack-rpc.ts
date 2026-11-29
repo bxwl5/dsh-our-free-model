@@ -146,6 +146,19 @@ import { exportBackup, importBackup } from './backup.js'
 import { handleOpencodeRpc } from './opencode-rpc.js'
 import { clearDeadModels, deadModelIdsFor } from './dead-model-store.js'
 import { OPENCODE } from './opencode-product.js'
+import {
+  CUSTOM_ENDPOINTS_FILE,
+  loadCustomEndpoints,
+  newCustomEndpointId,
+  normalizeBaseUrl,
+  normalizeCustomEndpoints,
+  saveCustomEndpoints,
+  type CustomEndpoint,
+  type CustomEndpointKey,
+} from './custom-endpoints-store.js'
+import { CustomEndpointAdapter, redactCustomKeys } from './custom-endpoint-adapter.js'
+import { existsSync, readFileSync, writeFileSync, renameSync, chmodSync, mkdirSync } from 'node:fs'
+import { join } from 'node:path'
 import type {
   ProviderAccountEntry,
   RpcBackupExportResponse,
@@ -553,6 +566,20 @@ export interface ChannelPackRpcConfig {
    * 由 `index.ts` 传入全部已注册的 provider。
    */
   anomalyProviders?: readonly string[]
+  /**
+   * 「自定义接口」装配（2026-11-29）。全部可省（旧调用点/单测不装时端点退化
+   * 为「未启用」），由 `index.ts` 注入。
+   */
+  customEndpoints?: {
+    /** 自定义接口配置文档所在 home（`$DSH_HOME`）。 */
+    home: string | undefined
+    /** 当前内存快照（save 前的读取来源）。 */
+    rows(): readonly CustomEndpoint[]
+    /** save 落盘后重建适配器路由；返回重建后的 provider 路由表。 */
+    rebuild(): string[]
+    /** 适配器实例（listModels 目录与测连共用其 fetchImpl）。 */
+    adapter: CustomEndpointAdapter
+  }
 }
 
 /**
@@ -2248,6 +2275,169 @@ function registerChannelPackEndpoints(
             ok: false,
             error: { code: 'bad-request', message: error instanceof Error ? error.message : String(error) },
           }
+        }
+      }
+
+      // ── 自定义接口（2026-11-29）────────────────────────────
+      // 整表替换语义（与 combos 的整表一致）：save 是唯一写路径，含添加/
+      // 删除/改名/改策略。id 缺失的条目视为**新增**（分配 custom-<hex>）；
+      // 内存里已有、但本次没带上的条目视为**删除**。
+      case 'customEndpoints.list': {
+        const cfg = config.customEndpoints
+        if (cfg === undefined) {
+          return { ok: false, error: { code: 'not-supported', message: 'custom endpoints assembly is not installed in this host' } }
+        }
+        return { ok: true, value: { endpoints: cfg.rows().map(serializeCustomEndpointForRpc) } }
+      }
+
+      case 'customEndpoints.save': {
+        const cfg = config.customEndpoints
+        if (cfg === undefined || cfg.home === undefined) {
+          return { ok: false, error: { code: 'not-supported', message: 'custom endpoints assembly is not installed in this host' } }
+        }
+        const req = payload as { endpoints?: unknown }
+        if (!Array.isArray(req.endpoints)) {
+          return { ok: false, error: { code: 'bad-request', message: 'endpoints 必须是数组（整表替换）' } }
+        }
+        const existing = cfg.rows()
+        const existingById = new Map(existing.map((endpoint) => [endpoint.id, endpoint]))
+        // 先过 normalize（非法项丢弃、去重），再补 id / createdAt：新增条目
+        // 分配内部 id；前端传回的已有条目保留原 id（id 是内部路由键，改名
+        // 不能换 id，否则账号池里的限流标记与 provider 目录会断链）。
+        const seenIds = new Set<string>()
+        const next: CustomEndpoint[] = []
+        for (const raw of req.endpoints) {
+          if (typeof raw !== 'object' || raw === null) continue
+          const rec = raw as Record<string, unknown>
+          const incomingId = typeof rec.id === 'string' && rec.id.startsWith('custom-') ? rec.id : undefined
+          const id = incomingId !== undefined && existingById.has(incomingId)
+            ? incomingId
+            : ((): string => {
+              // 新增：确保不撞现有 id。
+              let generated = newCustomEndpointId()
+              while (existingById.has(generated) || seenIds.has(generated)) generated = newCustomEndpointId()
+              return generated
+            })()
+          if (seenIds.has(id)) continue
+          seenIds.add(id)
+          // ★ key 继承（2026-11-30，两端 UI 落地时补的契约闭环）：RPC `list`
+          //   只回 `tail` 尾 4 位，前端**没有明文**；编辑一条接口但不重输旧 key
+          //   时，回传的 key 条目只有 id/label/enabled/tail —— `normalizeKeys`
+          //   把无明文条目当非法丢弃，一次保存就清空整张 key 表。这里按条目
+          //   id 把明文并回去：带了明文（新增/重输）以带的为准；没带且 id 对
+          //   上已有条目 → 继承原明文；前端没回传的 key = 用户删了它
+          //   （整表替换语义不变）。
+          const merged = mergeCustomEndpointKeys(rec, existingById.get(id))
+          const [normalized] = normalizeCustomEndpoints([{ ...merged, id }])
+          if (normalized === undefined) continue
+          // createdAt 以内存快照为权威（前端可能不回传该字段）。
+          next.push({ ...normalized, createdAt: existingById.get(id)?.createdAt ?? normalized.createdAt })
+        }
+        try {
+          saveCustomEndpoints(cfg.home, next)
+        } catch (error) {
+          return {
+            ok: false,
+            error: { code: 'io-error', message: `写入 ${CUSTOM_ENDPOINTS_FILE} 失败: ${error instanceof Error ? error.message : String(error)}` },
+          }
+        }
+        const providers = cfg.rebuild()
+        ctx.logger?.info?.(`[channel-pack] 自定义接口已保存 ${next.length} 条，重建路由: ${providers.join(', ') || '（无）'}`)
+        return { ok: true, value: { endpoints: next.map(serializeCustomEndpointForRpc), providers } }
+      }
+
+      case 'customEndpoints.setStrategy': {
+        const cfg = config.customEndpoints
+        if (cfg === undefined || cfg.home === undefined) {
+          return { ok: false, error: { code: 'not-supported', message: 'custom endpoints assembly is not installed in this host' } }
+        }
+        const req = payload as { id?: unknown; strategy?: unknown; stickyLimit?: unknown }
+        if (typeof req.id !== 'string' || req.id === '') {
+          return { ok: false, error: { code: 'bad-request', message: 'id 必填' } }
+        }
+        if (req.strategy !== 'sequential' && req.strategy !== 'round-robin') {
+          return { ok: false, error: { code: 'bad-request', message: 'strategy 只能是 sequential 或 round-robin' } }
+        }
+        const current = loadCustomEndpoints(cfg.home)
+        const target = current.find((endpoint) => endpoint.id === req.id)
+        if (target === undefined) {
+          return { ok: false, error: { code: 'not-found', message: `接口 ${req.id} 不存在` } }
+        }
+        const stickyLimitRaw = typeof req.stickyLimit === 'number' ? req.stickyLimit : Number(req.stickyLimit)
+        const next = current.map((endpoint) => endpoint.id === req.id
+          ? {
+            ...endpoint,
+            strategy: req.strategy as CustomEndpoint['strategy'],
+            ...(Number.isFinite(stickyLimitRaw) && stickyLimitRaw >= 1
+              ? { stickyLimit: Math.min(1000, Math.trunc(stickyLimitRaw)) }
+              : {}),
+          }
+          : endpoint)
+        try {
+          saveCustomEndpoints(cfg.home, next)
+        } catch (error) {
+          return {
+            ok: false,
+            error: { code: 'io-error', message: `写入 ${CUSTOM_ENDPOINTS_FILE} 失败: ${error instanceof Error ? error.message : String(error)}` },
+          }
+        }
+        cfg.rebuild()
+        const updated = next.find((endpoint) => endpoint.id === req.id)
+        return { ok: true, value: { endpoint: updated !== undefined ? serializeCustomEndpointForRpc(updated) : undefined } }
+      }
+
+      case 'customEndpoints.test': {
+        const cfg = config.customEndpoints
+        // test 允许在「装配未装 / 保存前」用裸参数探测：baseUrl/protocol/apiKey
+        // 直接来自表单，不落盘。
+        const req = payload as {
+          id?: unknown
+          baseUrl?: unknown
+          protocol?: unknown
+          apiKey?: unknown
+          model?: unknown
+        }
+        let baseUrl: string | undefined
+        let protocol: CustomEndpoint['protocol']
+        let apiKey: string
+        if (typeof req.id === 'string' && req.id !== '' && cfg !== undefined) {
+          const target = cfg.rows().find((endpoint) => endpoint.id === req.id)
+          if (target === undefined) {
+            return { ok: false, error: { code: 'not-found', message: `接口 ${req.id} 不存在` } }
+          }
+          baseUrl = target.baseUrl
+          protocol = target.protocol
+          const firstKey = target.apiKeys.find((entry) => entry.enabled !== false)
+          if (firstKey === undefined) {
+            return { ok: false, error: { code: 'bad-request', message: '该接口没有可用的 API Key' } }
+          }
+          apiKey = firstKey.key
+        } else {
+          baseUrl = normalizeBaseUrl(req.baseUrl)
+          if (baseUrl === undefined) {
+            return { ok: false, error: { code: 'bad-request', message: 'baseUrl 必须是可解析的 http(s) URL' } }
+          }
+          protocol = req.protocol === 'reasoning' ? 'reasoning' : 'openai'
+          if (typeof req.apiKey !== 'string' || req.apiKey.trim() === '') {
+            return { ok: false, error: { code: 'bad-request', message: 'apiKey 必填' } }
+          }
+          apiKey = req.apiKey.trim()
+        }
+        const probe: CustomEndpoint = {
+          id: 'custom-test', name: 'test', baseUrl, protocol,
+          apiKeys: [{ id: 'key-test', key: apiKey, enabled: true }],
+          strategy: 'sequential', stickyLimit: 10, enabled: true,
+          models: typeof req.model === 'string' && req.model.trim() !== ''
+            ? [{ id: req.model.trim() }]
+            : [],
+          createdAt: Date.now(),
+        }
+        try {
+          const detail = await probeCustomEndpoint(probe, cfg?.adapter.fetchImpl)
+          return { ok: true, value: { ok: true, detail: redactCustomKeys(detail, probe.apiKeys) } }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          return { ok: true, value: { ok: false, error: redactCustomKeys(message, probe.apiKeys) } }
         }
       }
 
@@ -4622,3 +4812,127 @@ const ADOPTABLE_CHANNELS: Readonly<Record<string, AdoptableChannel>> = {}
 export function adoptableChannelHint(provider: string): string | undefined {
   return ownEntry(ADOPTABLE_CHANNELS, provider)?.hint
 }
+
+// ── 自定义接口的 RPC 侧助手 ─────────────────────────────────
+
+/**
+ * 接口配置的 **RPC 输出投影**：key 永不出本进程 —— 只回 id/label/尾 4 位
+ * （尾 4 位让用户分得清两条 key；整条 key 明文连 label 都不该回传给前端）。
+ */
+/**
+ * save 前的 key 继承（见 `customEndpoints.save` case 内注释）：前端只持有
+ * 脱敏视图（label + tail），编辑回传的条目不带明文时按条目 id 并回原明文。
+ *
+ * 规则：
+ * - 条目带**非空明文** `key` → 原样保留（新增 key 或用户重输，以输入为准）；
+ * - 条目不带明文、但 id 能对上已有条目 → 注入原明文（label/enabled 以回传
+ *   为准，允许不改 key 只改备注/停用）；
+ * - 裸字符串 `apiKeys: ['sk-…']` 形态 = 新增 key（normalize 本就支持），不动；
+ * - id 对不上又没明文 → 保持原样，交给 normalize 丢弃（前端不会产生这种行）。
+ */
+function mergeCustomEndpointKeys(
+  incoming: Record<string, unknown>,
+  previous: CustomEndpoint | undefined,
+): Record<string, unknown> {
+  if (previous === undefined || previous.apiKeys.length === 0) return incoming
+  if (!Array.isArray(incoming.apiKeys)) return incoming
+  const previousById = new Map(previous.apiKeys.map((entry) => [entry.id, entry]))
+  const merged = incoming.apiKeys.map((item) => {
+    if (typeof item !== 'object' || item === null) return item
+    const rec = item as Record<string, unknown>
+    if (typeof rec.key === 'string' && rec.key.trim() !== '') return item
+    if (typeof rec.id !== 'string') return item
+    const old = previousById.get(rec.id)
+    if (old === undefined) return item
+    return { ...rec, key: old.key }
+  })
+  return { ...incoming, apiKeys: merged }
+}
+
+function serializeCustomEndpointForRpc(endpoint: CustomEndpoint): Record<string, unknown> {
+  return {
+    id: endpoint.id,
+    name: endpoint.name,
+    baseUrl: endpoint.baseUrl,
+    protocol: endpoint.protocol,
+    strategy: endpoint.strategy,
+    stickyLimit: endpoint.stickyLimit,
+    enabled: endpoint.enabled,
+    createdAt: endpoint.createdAt,
+    models: endpoint.models.map((model) => ({ ...model })),
+    apiKeys: endpoint.apiKeys.map((entry) => ({
+      id: entry.id,
+      label: entry.label,
+      enabled: entry.enabled,
+      tail: entry.key.length >= 4 ? entry.key.slice(-4) : '****',
+    })),
+  }
+}
+
+/**
+ * 对一条接口发**最小请求**验证连通性（供 `customEndpoints.test`）。
+ *
+ * 用 `GET {baseUrl}/models`（openai 协议）或 `GET {baseUrl}/v1/models`…——
+ * 不对：baseUrl 已含版本段（`/v1`），且 Anthropic messages 线没有统一的
+ * models 端点。故**统一用一次 1-token completion**：两条 wire 都有该端点，
+ * 且它同时验证了「URL 拼接、鉴权头、协议形状」三件事 —— 列表端点通过不代表
+ * 推理端点可用。max_tokens 压到 1（Anthropic 必填；openai 侧同样成立），
+ * 上游开销最小。
+ *
+ * @throws Error 携带脱敏后的可读原因（HTTP 状态 + 响应体前 300 字）。
+ */
+async function probeCustomEndpoint(
+  endpoint: CustomEndpoint,
+  fetchImpl: typeof fetch | undefined,
+): Promise<string> {
+  const key = endpoint.apiKeys[0]
+  const label = endpoint.protocol === 'openai' ? 'openai 兼容' : 'anthropic messages'
+  const url = endpoint.protocol === 'openai'
+    ? `${endpoint.baseUrl}/chat/completions`
+    : `${endpoint.baseUrl}/messages`
+  const headers: Record<string, string> = { 'content-type': 'application/json' }
+  const body = endpoint.protocol === 'openai'
+    ? {
+      model: endpoint.models[0]?.id ?? 'gpt-4o-mini',
+      messages: [{ role: 'user', content: 'ping' }],
+      max_tokens: 1,
+      stream: false,
+    }
+    : {
+      model: endpoint.models[0]?.id ?? 'claude-haiku-4-5',
+      messages: [{ role: 'user', content: 'ping' }],
+      max_tokens: 1,
+      stream: false,
+    }
+  if (endpoint.protocol === 'openai') headers.authorization = `Bearer ${key.key}`
+  else {
+    headers['x-api-key'] = key.key
+    headers['anthropic-version'] = '2023-06-01'
+  }
+  const doFetch = fetchImpl ?? fetch
+  let response: Response
+  try {
+    response = await doFetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(15_000),
+    })
+  } catch (error) {
+    throw new Error(`无法连接 ${url}（15 秒超时）：${error instanceof Error ? error.message : String(error)}`)
+  }
+  const text = await response.text().catch(() => '')
+  if (!response.ok) {
+    throw new Error(`${label} 上游返回 HTTP ${response.status} — ${text.slice(0, 300) || '（无响应体）'}`)
+  }
+  // 2xx 但 body 不是合法 JSON：网关页 / 反代错误页常见形态，不能当成功。
+  try {
+    JSON.parse(text)
+  } catch {
+    throw new Error(`${label} 上游返回 2xx 但响应不是 JSON：${text.slice(0, 120) || '（空响应体）'}`)
+  }
+  return `${label} 连通正常（HTTP ${response.status}）`
+}
+
+/** 供测试使用：探测请求是否真的没把 key 写进任何错误面。 */
+export type CustomEndpointProbeKey = CustomEndpointKey

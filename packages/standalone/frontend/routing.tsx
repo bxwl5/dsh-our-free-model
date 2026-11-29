@@ -67,7 +67,30 @@ export function Routing({ host, active }: { host: Host; active: boolean }) {
   const reload = async () => {
     try {
       const data = await host.getCombos()
-      setChains(data.combos); setCandidates(data.models ?? []); setUsable(data.usable ?? [])
+      setChains(data.combos); setUsable(data.usable ?? [])
+      // ⚠️ 自定义接口的模型**不会**经宿主渠道目录扫描自动进入 `/combos` 的候选：
+      // 那次扫描只认渠道包注册的 provider（`packProviders`），自定义接口刻意不在
+      // 其中（vendor/channel-pack/src/index.ts 的 modelAdapters 注释）。这里自行
+      // 拉一份并按同一 id 形状（`channel:custom-<id>/<model>`）折进候选 —— 启用的
+      // 接口才进（停用接口路由不到，列出来只会变成死成员）。同 id 去重。
+      try {
+        const custom = await host.listCustomEndpoints()
+        const rows = (custom.endpoints ?? []).filter(row => row.enabled !== false)
+        const extra: RoutingCandidate[] = rows.flatMap(row => (row.models ?? []).map(model => ({
+          id: `channel:custom-${row.id.startsWith('custom-') ? row.id.slice('custom-'.length) : row.id}/${model.id}`,
+          name: model.name ?? model.id,
+          channel: `channel:custom-${row.id}`,
+          vision: Array.isArray(model.inputModalities) && model.inputModalities.includes('image'),
+          contextWindow: model.contextWindow,
+          maxOutput: model.maxOutput,
+          provider: `custom-${row.id}`,
+        })))
+        const seen = new Set((data.models ?? []).map(row => row.id))
+        setCandidates([...(data.models ?? []), ...extra.filter(row => !seen.has(row.id))])
+      } catch {
+        // 自定义接口读不到（旧版服务）不影响主候选，按无自定义接口处理。
+        setCandidates(data.models ?? [])
+      }
       setError('')
     } catch (reason) { setError(reason instanceof Error ? reason.message : '无法读取链路设置') }
   }

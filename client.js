@@ -544,6 +544,64 @@ window.__ModuleLoader__.load({
         'routing.pickThisModel': '点击加入链路',
         'routing.unpickModel': '再点一次移出链路',
         'routing.picked': '已加入',
+        // ── 自定义接口（渠道页独立分区，2026-11-30）─────────────────────────
+        'custom.title': '自定义接口',
+        'custom.sub': '接入自备 Key 的 OpenAI 兼容 / Anthropic 上游：模型手工维护，Key 明文只存本机，列表与测连永不回传完整密钥。',
+        'custom.add': '新增接口',
+        'custom.empty': '还没有自定义接口。填一个 base URL 和 API Key，就能把自备的上游接进本插件的路由。',
+        'custom.loadFailed': '无法读取自定义接口',
+        'custom.name': '名称',
+        'custom.namePlaceholder': '例如：我的中转站',
+        'custom.baseUrl': 'Base URL',
+        'custom.baseUrlPlaceholder': 'https://api.example.com/v1',
+        'custom.baseUrlHint': 'openai 协议在其后拼 /chat/completions；anthropic 协议拼 /messages。尾斜杠会自动去掉。',
+        'custom.protocol': '协议',
+        'custom.protocol.openai': 'OpenAI 兼容',
+        'custom.protocol.reasoning': 'Anthropic messages',
+        'custom.strategy': 'Key 策略',
+        'custom.strategy.sequential': '顺序降级',
+        'custom.strategy.roundRobin': '轮询',
+        'custom.stickyLimit': '粘滞次数',
+        'custom.stickyHint': '轮询时同一个 Key 连续用满 N 次再换下一个。',
+        'custom.enabled': '启用',
+        'custom.models': '模型表',
+        'custom.modelEmpty': '还没有模型——自定义接口的模型目录是手工维护的，至少填一条才能被路由选中。',
+        'custom.model.id': '模型 ID',
+        'custom.model.name': '显示名',
+        'custom.model.context': '上下文',
+        'custom.model.output': '最长输出',
+        'custom.model.image': '支持图像',
+        'custom.modelAdd': '加一个模型',
+        'custom.keys': 'API Keys',
+        'custom.keyEmpty': '还没有 Key——至少要有一条 Key 才能调用。',
+        'custom.key.label': '备注',
+        'custom.key.value': 'Key（明文）',
+        'custom.key.valueNew': '粘贴新 Key（留空保持原值）',
+        'custom.key.tail': '尾号 {tail}',
+        'custom.keyAdd': '加一个 Key',
+        'custom.test': '测连',
+        'custom.testing': '测连中…',
+        'custom.testHint': '发送一次 1-token 的小请求验证 URL、协议与鉴权（约 15 秒超时）。',
+        'custom.testOk': '连通正常',
+        'custom.testFailed': '测连失败',
+        'custom.testNeedForm': '测连需要 Base URL 与至少一条 Key。',
+        'custom.save': '保存',
+        'custom.saved': '已保存',
+        'custom.savedBody': '自定义接口已保存，路由已重建。',
+        'custom.failed': '保存失败',
+        'custom.cancel': '取消',
+        'custom.edit': '编辑',
+        'custom.delete': '删除',
+        'custom.deleteConfirm': '确认删除',
+        'custom.deleteWarn': '删除立即生效：该接口的模型 ID 从路由消失，正在引用它的客户端会拿到错误。',
+        'custom.endpointCount': '{n} 条接口',
+        'custom.keyCount': '{n} 条 Key',
+        'custom.modelCount': '{n} 个模型',
+        'custom.needsBaseUrl': 'Base URL 必须是可解析的 http(s) 地址。',
+        'custom.needsKey': '至少填写一条 Key 明文。',
+        'custom.needsModel': '至少填写一个模型 ID。',
+        'custom.keyTailOf': '…{tail}',
+        'custom.keyUntouched': '未改动',
         'gw.clientsTitle': '接入客户端',
         'gw.clientsHint': '免费车道转发端口的接入配方：地址与 Key 按实际绑定端口与真实密钥生成。',
         'gw.clientsOff': '转发端口未启用',
@@ -1042,6 +1100,63 @@ window.__ModuleLoader__.load({
         'routing.unpickModel': 'Click again to remove from the chain',
         'routing.picked': 'Added',
         'routing.channel.combo': 'Chain',
+        'custom.title': 'Custom endpoints',
+        'custom.sub': 'Bring-your-own-key OpenAI-compatible / Anthropic upstreams: the model roster is hand-maintained, keys stay on this machine, and the list or a connectivity test never returns a full key.',
+        'custom.add': 'Add endpoint',
+        'custom.empty': 'No custom endpoints yet. Enter a base URL and an API key to wire your own upstream into this plugin\'s routing.',
+        'custom.loadFailed': 'Cannot read the custom endpoints',
+        'custom.name': 'Name',
+        'custom.namePlaceholder': 'e.g. My relay',
+        'custom.baseUrl': 'Base URL',
+        'custom.baseUrlPlaceholder': 'https://api.example.com/v1',
+        'custom.baseUrlHint': 'openai protocol appends /chat/completions; the anthropic protocol appends /messages. Trailing slashes are stripped.',
+        'custom.protocol': 'Protocol',
+        'custom.protocol.openai': 'OpenAI compatible',
+        'custom.protocol.reasoning': 'Anthropic messages',
+        'custom.strategy': 'Key strategy',
+        'custom.strategy.sequential': 'Sequential',
+        'custom.strategy.roundRobin': 'Round-robin',
+        'custom.stickyLimit': 'Sticky count',
+        'custom.stickyHint': 'How many consecutive turns one key serves before rotating to the next.',
+        'custom.enabled': 'Enabled',
+        'custom.models': 'Models',
+        'custom.modelEmpty': 'No models yet — the roster is hand-maintained and a custom endpoint needs at least one model to be routable.',
+        'custom.model.id': 'Model ID',
+        'custom.model.name': 'Display name',
+        'custom.model.context': 'Context',
+        'custom.model.output': 'Max output',
+        'custom.model.image': 'Vision',
+        'custom.modelAdd': 'Add a model',
+        'custom.keys': 'API keys',
+        'custom.keyEmpty': 'No keys yet — at least one key is required to call anything.',
+        'custom.key.label': 'Label',
+        'custom.key.value': 'Key (plaintext)',
+        'custom.key.valueNew': 'Paste a new key (leave empty to keep the stored one)',
+        'custom.key.tail': 'tail {tail}',
+        'custom.keyAdd': 'Add a key',
+        'custom.test': 'Test',
+        'custom.testing': 'Testing…',
+        'custom.testHint': 'Sends one 1-token request to verify the URL, protocol and auth (about 15s timeout).',
+        'custom.testOk': 'Reachable',
+        'custom.testFailed': 'Test failed',
+        'custom.testNeedForm': 'Testing needs a base URL and at least one key.',
+        'custom.save': 'Save',
+        'custom.saved': 'Saved',
+        'custom.savedBody': 'Custom endpoints saved; routing rebuilt.',
+        'custom.failed': 'Save failed',
+        'custom.cancel': 'Cancel',
+        'custom.edit': 'Edit',
+        'custom.delete': 'Delete',
+        'custom.deleteConfirm': 'Confirm delete',
+        'custom.deleteWarn': 'Deleting takes effect immediately: the endpoint\'s model IDs leave routing and clients referencing them get errors.',
+        'custom.endpointCount': '{n} endpoints',
+        'custom.keyCount': '{n} keys',
+        'custom.modelCount': '{n} models',
+        'custom.needsBaseUrl': 'Base URL must be a parseable http(s) address.',
+        'custom.needsKey': 'Enter at least one key plaintext.',
+        'custom.needsModel': 'Enter at least one model ID.',
+        'custom.keyTailOf': '…{tail}',
+        'custom.keyUntouched': 'unchanged',
         'gw.clientsTitle': 'Connect a client',
         'gw.clientsHint': 'How the free lane\'s forward port (enabled under "Local forward" on the Free models page) plugs into each client: addresses and keys below are generated from the port that actually bound and the real key.',
         'gw.clientsOff': 'The forward port is off',
@@ -4452,8 +4567,349 @@ window.__ModuleLoader__.load({
             results: Array.isArray(auto?.results) ? auto.results : [],
             channelName: id => CHANNEL_PROVIDERS.find(row => row.id === id)?.name ?? id,
             t,
-          })),
+          }),
+          // 自定义接口分区（2026-11-30）：排在渠道卡片与两个汇总板块之后，
+          // 用自己的分区展示（不进 CHANNEL_PROVIDERS 网格 —— 那些卡片是登录
+          // 入口，自定义接口没有登录流程，混进去只会让人误以为也要"登录"）。
+          h(CustomEndpointsSection, { t, rpc, available })),
         error !== '' && !failed ? h('p', { className: 'ofm_note' }, `${t('chan.error').replace('{reason}', error)}`) : null)
+    }
+
+    /**
+     * 「自定义接口」分区（2026-11-30）：用户自备 Key 的 openai 兼容 /
+     * anthropic messages 上游，列表 + 内联编辑器，挂在渠道卡片网格之后。
+     *
+     * ## 为什么不进 CHANNEL_PROVIDERS 卡片网格
+     *
+     * 固定渠道的卡片是「登录入口」（卡片主按钮是扫码 / OAuth / 账号密码），
+     * 自定义接口没有登录流程、模型还是手工填的，塞进同一网格只会让人误以为
+     * 也要"登录"。所以它有自己的分区与卡片形态（同 ofm_card 视觉语言）。
+     *
+     * ## 数据流
+     *
+     * `customEndpoints.list` 是唯一读路径，key 只回 `tail` 尾 4 位；保存走
+     * `customEndpoints.save` 整表替换 —— **已存 key 不回传明文**（用户没在
+     * 输入框里重新输入就保持原值，由 RPC 层按条目 id 继承；没回传的条目
+     * = 用户删了它）。测连可用已存 id（用第一条 enabled key），也可在编辑器
+     * 里用表单裸参数（baseUrl/protocol/apiKey）保存前先验证。
+     */
+    function CustomEndpointsSection(props) {
+      const { t, rpc, available } = props
+      const [rows, setRows] = useState(undefined)
+      const [error, setError] = useState('')
+      const [editing, setEditing] = useState(undefined) // null = 编辑器关闭；{endpoint?, draft} = 打开
+      const [confirm, setConfirm] = useState('')
+      const [busy, setBusy] = useState(false)
+      const load = useCallback(async () => {
+        if (!available) return
+        try {
+          const value = await rpc('customEndpoints.list', {}, RPC_TIMEOUT.probe)
+          setRows(Array.isArray(value?.endpoints) ? value.endpoints : [])
+          setError('')
+        } catch (err) { setRows([]); setError(String(err?.message ?? err)) }
+      }, [available, rpc])
+      useEffect(() => { void load() }, [load])
+
+      const remove = async id => {
+        setBusy(true)
+        try {
+          const current = rows ?? []
+          const value = await rpc('customEndpoints.save', { endpoints: current.filter(row => row.id !== id) }, RPC_TIMEOUT.write)
+          setRows(Array.isArray(value?.endpoints) ? value.endpoints : [])
+          setConfirm('')
+          showToast({ title: t('custom.saved'), body: t('custom.savedBody'), holdMs: 3200 })
+        } catch (err) { setError(String(err?.message ?? err)) } finally { setBusy(false) }
+      }
+      const toggleEnabled = async row => {
+        setBusy(true)
+        try {
+          // 单条开关也走整表替换：只回传全部条目（key 不带明文 → 按 id 继承）。
+          const current = (rows ?? []).map(entry => entry.id === row.id ? { ...entry, enabled: !(entry.enabled !== false) } : entry)
+          const value = await rpc('customEndpoints.save', { endpoints: current }, RPC_TIMEOUT.write)
+          setRows(Array.isArray(value?.endpoints) ? value.endpoints : [])
+        } catch (err) { setError(String(err?.message ?? err)) } finally { setBusy(false) }
+      }
+      const saved = value => {
+        setRows(Array.isArray(value?.endpoints) ? value.endpoints : [])
+        setEditing(undefined)
+        showToast({ title: t('custom.saved'), body: t('custom.savedBody'), holdMs: 3200 })
+      }
+      const blank = { name: '', baseUrl: '', protocol: 'openai', strategy: 'sequential', stickyLimit: 10, enabled: true, models: [], apiKeys: [] }
+
+      if (!available) return null
+      const endpoints = rows ?? []
+      return h('section', { className: 'ofm_anomaly', 'aria-label': t('custom.title') },
+        h('div', { className: 'ofm_anomalyhead', role: 'presentation' },
+          h('span', { className: 'ofm_anomalytitle' }, t('custom.title')),
+          h('span', { className: 'ofm_sec_hint' }, t('custom.endpointCount').replace('{n}', String(endpoints.length))),
+          h('span', { style: { flex: 1 } }),
+          h('span', { className: 'ofm_minibtn-wrap' },
+            h(Button, { kind: 'ghost', disabled: busy || editing !== undefined, onClick: () => setEditing({ endpoint: undefined, draft: { ...blank } }) }, t('custom.add')))),
+        h('p', { className: 'ofm_note' }, t('custom.sub')),
+        rows === undefined ? h('p', { className: 'ofm_note' }, t('loading')) : null,
+        error !== '' ? h('p', { className: 'ofm_note' }, `${t('custom.loadFailed')}: ${error}`) : null,
+        rows !== undefined && endpoints.length === 0 && error === ''
+          ? h('p', { className: 'ofm_note' }, t('custom.empty')) : null,
+        editing !== undefined ? h(CustomEndpointEditor, {
+          t, rpc, endpoint: editing.endpoint, draft: editing.draft,
+          // 整表替换要求**全部条目**一起回传：编辑器保存时把其余兄弟条目原样
+          // 带上（key 不带明文 → 服务端按 id 继承）。漏传 = 一次编辑删光其余接口。
+          siblings: endpoints,
+          onSaved: saved, onCancel: () => { setEditing(undefined); setConfirm('') },
+        }) : null,
+        editing === undefined && endpoints.length > 0 ? h('div', { className: 'ofm_grid' }, endpoints.map((row, index) =>
+          h(CustomEndpointCard, {
+            key: row.id, t, row, index, busy, confirming: confirm === row.id,
+            onEdit: () => setEditing({ endpoint: row, draft: undefined }),
+            onDelete: () => { if (confirm === row.id) void remove(row.id); else setConfirm(row.id) },
+            onToggle: () => void toggleEnabled(row),
+          }))) : null,
+        confirm !== '' ? h('p', { className: 'ofm_note' }, t('custom.deleteWarn')) : null)
+    }
+
+    /**
+     * 自定义接口卡片（列表形态）。key 列表只显示 tail 尾号 —— 明文永远不在
+     * 前端出现，编辑时输入框留空即代表「保持原值」。
+     */
+    function CustomEndpointCard(props) {
+      const { t, row, index, busy, confirming, onEdit, onDelete, onToggle } = props
+      const enabled = row.enabled !== false
+      const models = Array.isArray(row.models) ? row.models : []
+      const keys = Array.isArray(row.apiKeys) ? row.apiKeys : []
+      return h('div', { className: 'ofm_card ofm_rise', style: { animationDelay: `${Math.min(index, 8) * 22}ms` } },
+        h('div', { className: 'ofm_cardhead' },
+          h('span', { className: 'ofm_cardname', title: row.name }, row.name || t('custom.name')),
+          h(Pill, { tone: enabled ? 'ok' : 'warn' }, enabled ? t('routing.usable') : t('routing.notUsable')),
+          h(Switch, { checked: enabled, disabled: busy, label: t('custom.enabled'), onChange: onToggle })),
+        h('div', { className: 'ofm_metrics' },
+          h('span', { title: row.baseUrl }, row.baseUrl),
+          h('span', null, row.protocol === 'reasoning' ? t('custom.protocol.reasoning') : t('custom.protocol.openai')),
+          h('span', null, row.strategy === 'round-robin' ? `${t('custom.strategy.roundRobin')} · ${row.stickyLimit ?? 10}` : t('custom.strategy.sequential')),
+          h('span', null, t('custom.modelCount').replace('{n}', String(models.length)))),
+        h('div', { className: 'ofm_row' },
+          h('span', { className: 'ofm_note' }, `${t('custom.keyCount').replace('{n}', String(keys.length))}`),
+          keys.length === 0 ? null : keys.map(key => h('span', { key: key.id, className: 'ofm_tag', title: `${key.label ?? ''} ${t('custom.key.tail').replace('{tail}', key.tail ?? '****')}` },
+            key.label ? `${key.label} ${t('custom.keyTailOf').replace('{tail}', key.tail ?? '****')}` : t('custom.keyTailOf').replace('{tail}', key.tail ?? '****')))),
+        models.length === 0 ? null : h('div', { className: 'ofm_row' },
+          h('span', { className: 'ofm_note' }, t('custom.models')),
+          models.slice(0, 8).map(model => h('span', { key: model.id, className: 'ofm_tag' }, model.name ?? model.id)),
+          models.length > 8 ? h('span', { className: 'ofm_tag' }, `+${models.length - 8}`) : null),
+        h('div', { className: 'ofm_row' },
+          h(CustomTestButton, { t, rpc, endpoint: row }),
+          miniBtn(t('custom.edit'), onEdit, { disabled: busy }),
+          miniBtn(confirming === true ? t('custom.deleteConfirm') : t('custom.delete'), onDelete, { danger: true, disabled: busy })))
+    }
+
+    /** 测连按钮（卡片形态）：用已存 id 测，key 由后端取第一条 enabled。 */
+    function CustomTestButton(props) {
+      const { t, rpc, endpoint, disabled } = props
+      const [state, setState] = useState(undefined) // undefined | {running} | {ok, message} | {failed, message}
+      const run = async () => {
+        setState({ running: true })
+        try {
+          const value = await rpc('customEndpoints.test', { id: endpoint.id }, RPC_TIMEOUT.heavy)
+          setState(value?.ok === true
+            ? { ok: true, message: String(value.detail ?? '') }
+            : { failed: true, message: String(value?.error ?? '') })
+        } catch (err) { setState({ failed: true, message: String(err?.message ?? err) }) }
+      }
+      const message = state?.ok === true || state?.failed === true ? state.message : ''
+      return h(Fragment, null,
+        miniBtn(state?.running === true ? t('custom.testing') : t('custom.test'), () => { if (state?.running !== true) void run() },
+          { disabled: disabled === true || state?.running === true, title: t('custom.testHint') }),
+        message === '' ? null : h('span', { className: `ofm_note${state.failed === true ? '' : ''}`, title: message },
+          state.failed === true ? `${t('custom.testFailed')}: ${message.slice(0, 120)}` : `${t('custom.testOk')}: ${message.slice(0, 120)}`))
+    }
+
+    /**
+     * 内联编辑器（参照 ChainEditor 的内联模式）：名称 / baseUrl / 协议二选一
+     * （分段控件）/ 策略 + 粘滞（轮询时显示）/ 模型表 / key 表 / 测连 / 保存取消。
+     *
+     * ## key 表的「有新输入才算改」
+     *
+     * 已存条目的输入框**初始为空**，placeholder 显示尾号；用户不动它 = 不带
+     * 明文提交 = RPC 层按 id 继承原明文。用户输入了任何字符 = 用户要换 key，
+     * 以输入为准。删除条目 = 该行整行不回传。新增行 id 为 `new`。
+     */
+    function CustomEndpointEditor(props) {
+      const { t, rpc, endpoint, draft, siblings, onSaved, onCancel } = props
+      const source = endpoint ?? draft
+      const [name, setName] = useState(source.name ?? '')
+      const [baseUrl, setBaseUrl] = useState(source.baseUrl ?? '')
+      const [protocol, setProtocol] = useState(source.protocol === 'reasoning' ? 'reasoning' : 'openai')
+      const [strategy, setStrategy] = useState(source.strategy === 'round-robin' ? 'round-robin' : 'sequential')
+      const [stickyLimit, setStickyLimit] = useState(String(source.stickyLimit ?? 10))
+      const [enabled, setEnabled] = useState(source.enabled !== false)
+      const [models, setModels] = useState(Array.isArray(source.models) ? source.models.map(row => ({ ...row })) : [])
+      // key 行：{id, label, tail?, input?}。input === undefined ⇒ 未改动（不传明文）。
+      const [keys, setKeys] = useState((Array.isArray(source.apiKeys) ? source.apiKeys : []).map(row => ({
+        id: row.id, label: row.label ?? '', tail: row.tail, input: undefined,
+      })))
+      const [busy, setBusy] = useState(false)
+      const [error, setError] = useState('')
+      const [testState, setTestState] = useState(undefined)
+
+      const updateModel = (index, patch) => setModels(current => current.map((row, at) => at === index ? { ...row, ...patch } : row))
+      const updateKey = (index, patch) => setKeys(current => current.map((row, at) => at === index ? { ...row, ...patch } : row))
+      const addModel = () => setModels(current => [...current, { id: '' }])
+      const addKey = () => setKeys(current => [...current, { id: `new-${current.length}`, label: '', input: '' }])
+
+      /** 组装 save 载荷：模型剪掉空 id；key 行 input 为空 ⇒ 不带明文字段。 */
+      const payloadFor = () => ({
+        ...(endpoint?.id !== undefined && endpoint.id !== '' ? { id: endpoint.id } : {}),
+        name: name.trim(),
+        baseUrl: baseUrl.trim(),
+        protocol,
+        strategy,
+        stickyLimit: Math.max(1, Math.min(1000, Number(stickyLimit) > 0 ? Math.trunc(Number(stickyLimit)) : 10)),
+        enabled,
+        models: models.map(row => {
+          const clean = { id: String(row.id ?? '').trim() }
+          if (String(row.name ?? '').trim() !== '') clean.name = String(row.name).trim()
+          const context = Number(row.contextWindow)
+          if (Number.isFinite(context) && context > 0) clean.contextWindow = Math.trunc(context)
+          const output = Number(row.maxOutput)
+          if (Number.isFinite(output) && output > 0) clean.maxOutput = Math.trunc(output)
+          const image = row.image === true || (Array.isArray(row.inputModalities) && row.inputModalities.includes('image'))
+          const text = row.text !== false && (!Array.isArray(row.inputModalities) || row.inputModalities.length === 0 || row.inputModalities.includes('text'))
+          if (image || text) clean.inputModalities = [...(text ? ['text'] : []), ...(image ? ['image'] : [])]
+          return clean
+        }).filter(row => row.id !== ''),
+        apiKeys: keys.map(row => {
+          const clean = { id: row.id }
+          if (String(row.label ?? '').trim() !== '') clean.label = String(row.label).trim()
+          clean.enabled = true
+          if (typeof row.input === 'string' && row.input.trim() !== '') clean.key = row.input.trim()
+          return clean
+        }),
+      })
+
+      const validate = payload => {
+        if (payload.baseUrl === '' || !/^https?:\/\//.test(payload.baseUrl)) return t('custom.needsBaseUrl')
+        // 「没有明文」只有在**真的没有任何 key**（无已存行可继承）时才是错：
+        // 编辑已存接口时输入框留空 = 不动 key，服务端按 id 继承原明文。
+        const hasInheritable = endpoint !== undefined && endpoint.id !== undefined && endpoint.id !== ''
+        if (payload.apiKeys.length === 0 || (!hasInheritable && payload.apiKeys.every(row => row.key === undefined))) return t('custom.needsKey')
+        if (payload.models.length === 0) return t('custom.needsModel')
+        return ''
+      }
+
+      const submit = async () => {
+        const payload = payloadFor()
+        const invalid = validate(payload)
+        if (invalid !== '') { setError(invalid); return }
+        setBusy(true); setError('')
+        try {
+          // 编辑既有条目：整表替换（其余条目原样回传，key 不带明文 → 继承）。
+          // 新增：只需要把草稿加进现有表。
+          const siblings = Array.isArray(siblings) ? siblings : []
+          const rows = endpoint?.id !== undefined && endpoint.id !== ''
+            ? siblings.map(row => row.id === endpoint.id ? payload : row)
+            : [...siblings, payload]
+          const value = await rpc('customEndpoints.save', { endpoints: rows }, RPC_TIMEOUT.write)
+          onSaved(value)
+        } catch (err) { setError(String(err?.message ?? err)) } finally { setBusy(false) }
+      }
+
+      /** 编辑器内测连：裸参数直接测（不落盘）。取第一条非空输入/已有 key。 */
+      const runTest = async () => {
+        const firstKey = keys.map(row => (typeof row.input === 'string' && row.input.trim() !== '') ? row.input.trim() : undefined)
+          .find(value => value !== undefined)
+        if (firstKey === undefined) { setTestState({ failed: true, message: t('custom.testNeedForm') }); return }
+        setTestState({ running: true })
+        try {
+          const value = await rpc('customEndpoints.test', { baseUrl: baseUrl.trim(), protocol, apiKey: firstKey }, RPC_TIMEOUT.heavy)
+          setTestState(value?.ok === true
+            ? { ok: true, message: String(value.detail ?? '') }
+            : { failed: true, message: String(value?.error ?? '') })
+        } catch (err) { setTestState({ failed: true, message: String(err?.message ?? err) }) }
+      }
+
+      return h('div', { className: 'ofm_panel ofm_rise' },
+        h('div', { className: 'ofm_row' },
+          h('div', { className: 'ofm_field', style: { flex: '1 1 160px' } },
+            h('span', null, t('custom.name')),
+            h('input', { className: 'ofm_input', value: name, placeholder: t('custom.namePlaceholder'), disabled: busy,
+              onChange: event => setName(event.target.value) })),
+          h('div', { className: 'ofm_field', style: { flex: '2 1 260px' } },
+            h('span', null, t('custom.baseUrl')),
+            h('input', { className: 'ofm_input', value: baseUrl, placeholder: t('custom.baseUrlPlaceholder'), disabled: busy,
+              onChange: event => setBaseUrl(event.target.value) }),
+            h('span', { className: 'ofm_sec_hint' }, t('custom.baseUrlHint'))),
+          h('div', { className: 'ofm_field' },
+            h('span', null, t('custom.protocol')),
+            h('div', { className: 'ofm_seg', role: 'group' },
+              h('button', { type: 'button', disabled: busy, 'aria-pressed': protocol === 'openai' ? 'true' : 'false',
+                onClick: () => { if (!busy) setProtocol('openai') } }, t('custom.protocol.openai')),
+              h('button', { type: 'button', disabled: busy, 'aria-pressed': protocol === 'reasoning' ? 'true' : 'false',
+                onClick: () => { if (!busy) setProtocol('reasoning') } }, t('custom.protocol.reasoning')))),
+          h('div', { className: 'ofm_field' },
+            h('span', null, t('custom.strategy')),
+            h('div', { className: 'ofm_seg', role: 'group' },
+              h('button', { type: 'button', disabled: busy, 'aria-pressed': strategy === 'sequential' ? 'true' : 'false',
+                onClick: () => { if (!busy) setStrategy('sequential') } }, t('custom.strategy.sequential')),
+              h('button', { type: 'button', disabled: busy, 'aria-pressed': strategy === 'round-robin' ? 'true' : 'false',
+                onClick: () => { if (!busy) setStrategy('round-robin') } }, t('custom.strategy.roundRobin')))),
+          strategy === 'round-robin'
+            ? h('div', { className: 'ofm_field' },
+              h('span', null, t('custom.stickyLimit')),
+              h('input', { className: 'ofm_input', type: 'number', min: 1, max: 1000, style: { width: 88 }, value: stickyLimit, disabled: busy,
+                onChange: event => setStickyLimit(event.target.value) }))
+            : null,
+          h(Switch, { checked: enabled, label: t('custom.enabled'), disabled: busy,
+            onChange: () => { if (!busy) setEnabled(value => !value) } })),
+        strategy === 'round-robin' ? h('p', { className: 'ofm_note' }, t('custom.stickyHint')) : null,
+        // ── 模型表 ──
+        h('div', { className: 'ofm_paneltitle' }, t('custom.models'),
+          h('span', { className: 'ofm_sec_hint' }, t('custom.modelCount').replace('{n}', String(models.length)))),
+        models.length === 0 ? h('p', { className: 'ofm_note' }, t('custom.modelEmpty')) : null,
+        h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } }, models.map((row, index) =>
+          h('div', { key: `${row.id}#${index}`, className: 'ofm_member' },
+            h('input', { className: 'ofm_input', style: { flex: '1 1 180px' }, value: row.id ?? '', placeholder: t('custom.model.id'), disabled: busy,
+              onChange: event => updateModel(index, { id: event.target.value }) }),
+            h('input', { className: 'ofm_input', style: { flex: '1 1 140px' }, value: row.name ?? '', placeholder: t('custom.model.name'), disabled: busy,
+              onChange: event => updateModel(index, { name: event.target.value }) }),
+            h('input', { className: 'ofm_input', style: { flex: '0 0 110px' }, type: 'number', min: 1, value: row.contextWindow ?? '', placeholder: t('custom.model.context'), disabled: busy,
+              onChange: event => updateModel(index, { contextWindow: event.target.value === '' ? undefined : Number(event.target.value) }) }),
+            h('input', { className: 'ofm_input', style: { flex: '0 0 110px' }, type: 'number', min: 1, value: row.maxOutput ?? '', placeholder: t('custom.model.output'), disabled: busy,
+              onChange: event => updateModel(index, { maxOutput: event.target.value === '' ? undefined : Number(event.target.value) }) }),
+            h('label', { className: 'ofm_textbtn', style: { display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer' } },
+              h('input', { type: 'checkbox', checked: row.image === true || (Array.isArray(row.inputModalities) && row.inputModalities.includes('image')), disabled: busy,
+                onChange: event => updateModel(index, { image: event.target.checked }) }), t('custom.model.image')),
+            miniBtn('✕', () => setModels(current => current.filter((_, at) => at !== index)), { danger: true, disabled: busy, title: t('routing.removeMember') })))),
+        h('div', { className: 'ofm_row' },
+          h(Button, { kind: 'ghost', disabled: busy, onClick: addModel }, t('custom.modelAdd'))),
+        // ── key 表 ──
+        h('div', { className: 'ofm_paneltitle' }, t('custom.keys'),
+          h('span', { className: 'ofm_sec_hint' }, t('custom.keyCount').replace('{n}', String(keys.length)))),
+        keys.length === 0 ? h('p', { className: 'ofm_note' }, t('custom.keyEmpty')) : null,
+        h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } }, keys.map((row, index) =>
+          h('div', { key: `${row.id}#${index}`, className: 'ofm_member' },
+            h('input', { className: 'ofm_input', style: { flex: '0 0 160px' }, value: row.label, placeholder: t('custom.key.label'), disabled: busy,
+              onChange: event => updateKey(index, { label: event.target.value }) }),
+            h('input', {
+              className: 'ofm_input', style: { flex: '2 1 240px' }, type: 'password', autoComplete: 'off',
+              // 已存 key：留空 = 保持原值；输入任何字符 = 替换。新增行必须有明文。
+              value: typeof row.input === 'string' ? row.input : '',
+              placeholder: row.tail !== undefined
+                ? `${t('custom.key.valueNew')}（…${row.tail}）`
+                : t('custom.key.value'),
+              disabled: busy,
+              onChange: event => updateKey(index, { input: event.target.value }),
+            }),
+            row.tail !== undefined ? h('span', { className: 'ofm_tag' }, t('custom.key.tail').replace('{tail}', row.tail)) : h('span', { className: 'ofm_tag' }, t('custom.keyUntouched')),
+            miniBtn('✕', () => setKeys(current => current.filter((_, at) => at !== index)), { danger: true, disabled: busy, title: t('routing.removeMember') })))),
+        h('div', { className: 'ofm_row' },
+          h(Button, { kind: 'ghost', disabled: busy, onClick: addKey }, t('custom.keyAdd'))),
+        h('p', { className: 'ofm_note' }, t('custom.testHint')),
+        h('div', { className: 'ofm_row' },
+          h(Button, { kind: 'primary', disabled: busy, onClick: submit }, t('custom.save')),
+          miniBtn(testState?.running === true ? t('custom.testing') : t('custom.test'), () => { if (testState?.running !== true) void runTest() }, { disabled: busy, title: t('custom.testHint') }),
+          h('button', { type: 'button', className: 'ofm_textbtn', disabled: busy, onClick: onCancel }, t('custom.cancel')),
+          testState?.ok === true ? h('span', { className: 'ofm_note', title: testState.message }, `${t('custom.testOk')}: ${testState.message.slice(0, 100)}`) : null,
+          testState?.failed === true ? h('span', { className: 'ofm_note', title: testState.message }, `${t('custom.testFailed')}: ${testState.message.slice(0, 100)}`) : null),
+        error === '' ? null : h('div', { className: 'ofm_callout ofm_error' },
+          h('div', null, h('b', null, t('custom.failed')), h('div', null, error))))
     }
 
     /**
@@ -5881,6 +6337,37 @@ window.__ModuleLoader__.load({
     function RoutingPage(props) {
       const { t, summary, ctx } = props
       const panel = usePanel(() => api('/combos'), [])
+      // 自定义接口的模型并入成员候选（2026-11-30）。⚠️ 它们**不会**经
+      // `ctx.llm.listModels` 自动进入 `/combos` 的候选：宿主的渠道目录扫描
+      // 只扫渠道包返回的 `modelAdapters` 名单（`packProviders`），自定义接口
+      // 刻意不在其中（vendor/channel-pack/src/index.ts 的 modelAdapters 注释）。
+      // 所以这里自己拉一份 `customEndpoints.list`（与渠道页同一读路径），
+      // 按 `channel:<provider>/<model>` 的宿主行 id 形状折进候选 —— 启用的
+      // 接口才进（停用接口路由不到，列出来只会变成死成员）。
+      const channelRpc = useChannelRpc(ctx)
+      const [customModels, setCustomModels] = useState([])
+      useEffect(() => {
+        let alive = true
+        if (!channelRpc.available) { setCustomModels([]); return undefined }
+        channelRpc.rpc('customEndpoints.list', {}, RPC_TIMEOUT.probe)
+          .then(value => {
+            if (!alive) return
+            const rows = (Array.isArray(value?.endpoints) ? value.endpoints : [])
+              .filter(row => row.enabled !== false)
+            const merged = rows.flatMap(row => (Array.isArray(row.models) ? row.models : []).map(model => ({
+              id: `channel:custom-${(row.id ?? '').startsWith('custom-') ? row.id.slice('custom-'.length) : row.id}/${model.id}`,
+              name: model.name ?? model.id,
+              channel: `channel:custom-${row.id ?? ''}`,
+              vision: Array.isArray(model.inputModalities) && model.inputModalities.includes('image'),
+              contextWindow: model.contextWindow,
+              maxOutput: model.maxOutput,
+              provider: `custom-${row.id ?? ''}`,
+            })))
+            setCustomModels(merged)
+          })
+          .catch(() => { if (alive) setCustomModels([]) })
+        return () => { alive = false }
+      }, [channelRpc.available, channelRpc.rpc])
       // 保存链路之后必须重拉 `/summary`：顶栏「路由」后面的数字是拿
       // `summary.catalog` 里 `channel === 'combo'` 的行数出来的，而这次写入
       // 只更新了 `/combos`。不重拉的话，用户刚建好的两条链路，顶栏仍然是 0，
@@ -5892,7 +6379,14 @@ window.__ModuleLoader__.load({
       const [editing, setEditing] = useState(null)
       const [confirm, setConfirm] = useState('')
       const chains = panel.data?.combos ?? []
-      const models = panel.data?.models ?? []
+      // 候选 = `/combos` 的 models + 自定义接口的模型（同 id 去重：若某天宿主
+      // 目录真把 custom-* 收进来，以宿主行为准，本地这份让位）。
+      const models = useMemo(() => {
+        const base = panel.data?.models ?? []
+        if (customModels.length === 0) return base
+        const seen = new Set(base.map(row => row.id))
+        return [...base, ...customModels.filter(row => !seen.has(row.id))]
+      }, [panel.data, customModels])
       const lookup = useMemo(() => new Map(models.map(row => [row.id, row])), [models])
 
       const resolvedOf = chain => {
@@ -6276,7 +6770,7 @@ window.__ModuleLoader__.load({
     exports.inject = inject
     exports.name = 'our-free-model'
     // Headless test seams use the same stub React as scripts/client-lint.mjs.
-    exports.__test = { parseSafeHtml, safeUrl, sanitizeStyle, htmlToDom, buildHeatCells, Heatmap, ChannelsPage, AnomalyPanel, CheckinPanel, DICT, useChannelRpc, Shell, Section, Dashboard, FoldCard, CSS }
+    exports.__test = { parseSafeHtml, safeUrl, sanitizeStyle, htmlToDom, buildHeatCells, Heatmap, ChannelsPage, AnomalyPanel, CheckinPanel, CustomEndpointsSection, DICT, useChannelRpc, Shell, Section, Dashboard, FoldCard, CSS }
     return module.exports
   },
 })

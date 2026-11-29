@@ -1,4 +1,4 @@
-import { Activity, Boxes, Cable, ChevronRight, LayoutDashboard, LogOut, Moon, Network, Route, Settings2, ShieldCheck, Sun } from 'lucide-react'
+import { Activity, Boxes, Cable, ChevronRight, LayoutDashboard, LogOut, Moon, Network, Plug, Route, Settings2, ShieldCheck, Sun } from 'lucide-react'
 import { useState } from 'react'
 import { flushSync } from 'react-dom'
 import brandMark from '../../../../icon.svg?inline'
@@ -13,6 +13,7 @@ const navigation = [
   ] },
   { label: '渠道与连接', items: [
     { id: 'channels', name: '免费账号渠道', icon: Network },
+    { id: 'custom', name: '自定义接口', icon: Plug },
     { id: 'routing', name: '路由', icon: Route },
     { id: 'connection', name: 'API 接入', icon: Cable },
   ] },
@@ -67,7 +68,7 @@ export function ThemeToggle() {
 
 export const pageNames: Record<Page, string> = {
   overview: '概览', models: '模型清单', usage: '用量统计', channels: '免费账号渠道',
-  routing: '路由', settings: '服务设置', connection: 'API 接入',
+  custom: '自定义接口', routing: '路由', settings: '服务设置', connection: 'API 接入',
 }
 
 export function Sidebar({ page, summary, host }: { page: Page; summary?: Summary; host: Host }) {
