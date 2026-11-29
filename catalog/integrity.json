@@ -29,8 +29,8 @@
     },
     {
       "path": "client.js",
-      "size": 474993,
-      "sha256": "e46893db9ce269ab8c7d6606406cc3539f3de19b6b80e0c41684916fbd5240e1"
+      "size": 476146,
+      "sha256": "307e06a5bd16a045f2ba402c52ab97c0803c10fb9203bbd247ad0b236f795ec3"
     },
     {
       "path": "cordis.patch.yml",
@@ -94,8 +94,8 @@
     },
     {
       "path": "src/combos.js",
-      "size": 15375,
-      "sha256": "261eb0ade2fa296c73c6495b2bda5d7808e3db6f220fd8cd52cdfe162a9b681e"
+      "size": 15709,
+      "sha256": "ba837ff0915b5d79655d309f6044576e5f75313485376b88ce88b4b6f80f644c"
     },
     {
       "path": "src/core/channel-usage.js",
