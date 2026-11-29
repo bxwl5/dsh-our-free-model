@@ -498,7 +498,8 @@ window.__ModuleLoader__.load({
         'routing.namePlaceholder': '例如：主力线路',
         'routing.customId': '自定义 ID（可选）',
         'routing.customIdPlaceholder': '例如：main-chain',
-        'routing.customIdHint': '留空则由名称自动生成；只允许小写字母、数字、连字符',
+        'routing.customIdHint': '留空则由名称自动生成；允许小写字母、数字、点、连字符',
+        'routing.renamedBody': '模型 ID 已改为 {id}，请更新调用方配置（旧 ID 已失效）。',
         'routing.strategy': '策略',
         'routing.strategy.fallback': '顺序降级',
         'routing.strategy.roundRobin': '轮询',
@@ -995,7 +996,8 @@ window.__ModuleLoader__.load({
         'routing.namePlaceholder': 'e.g. primary lane',
         'routing.customId': 'Custom ID (optional)',
         'routing.customIdPlaceholder': 'e.g. main-chain',
-        'routing.customIdHint': 'Leave empty to derive from the name; lowercase letters, digits and hyphens only',
+        'routing.customIdHint': 'Leave empty to derive from the name; lowercase letters, digits, dots and hyphens only',
+        'routing.renamedBody': 'Model id changed to {id}; update your callers (the old id is gone).',
         'routing.strategy': 'Strategy',
         'routing.strategy.fallback': 'Fallback',
         'routing.strategy.roundRobin': 'Round-robin',
@@ -5737,7 +5739,7 @@ window.__ModuleLoader__.load({
               className: 'ofm_input', value: customId,
               placeholder: t('routing.customIdPlaceholder'), disabled: busy,
               // 只允许小写字母/数字/连字符，别的字符根本进不来（校验在后端兜底）。
-              onChange: event => setCustomId(event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '')),
+              onChange: event => setCustomId(event.target.value.toLowerCase().replace(/[^a-z0-9.-]/g, '').replace(/\.{2,}/g, '.')),
             }),
             h('span', { className: 'ofm_sec_hint' }, t('routing.customIdHint'))),
           h('div', { className: 'ofm_field' },
@@ -5901,15 +5903,31 @@ window.__ModuleLoader__.load({
       const missingOf = chain => (chain.models ?? []).filter(id => !lookup.has(id))
       const save = async row => {
         // The whole list is written back, because that is the route's shape: it
-        // normalizes and replaces. An edit keeps its id, so a rename never changes
-        // the model id a client may already be pinned to.
-        const known = chains.some(chain => chain.id === row.id)
-        const rows = known ? chains.map(chain => chain.id === row.id ? row : chain) : [...chains, row]
+        // normalizes and replaces.
+        //
+        // ⚠️ 改名语义（2026-11-29，用户实测「改 id 会新建一条、旧条残留」）：
+        // 自定义 ID 上线后，row.id 可能与编辑起点的 chain.id **不同** —— 按
+        // `row.id` 找不到就当成新链追加，旧链残留。编辑起点 id 存在
+        // `editing.chain.id` 里，改名时先把旧 id 的行剔掉再落新行。
+        // 顺带防自撞：新 id 与其它链重复时替换那一行（后端 normalize 会去重，
+        // 但前端先把状态说清楚）。
+        const originalId = editing?.chain?.id ?? ''
+        const renamed = originalId !== '' && originalId !== row.id
+        const rest = chains.filter(chain => chain.id !== row.id && !(renamed && chain.id === originalId))
+        const rows = [...rest, row]
         const answer = await post('/combos', { combos: rows })
         panel.patch({ combos: answer.combos, usable: answer.usable })
         afterWrite()
         setEditing(null)
-        showToast({ title: t('routing.saved'), body: t('routing.savedBody'), holdMs: 3200 })
+        // 改名时把最终 ID 明确告诉用户：调用方要按新 ID 更新配置（旧 ID 立即 404）。
+        const saved = answer.combos.find(chain => chain.name === row.name)
+        showToast({
+          title: t('routing.saved'),
+          body: renamed && saved !== undefined
+            ? `${t('routing.savedBody')}\n${t('routing.renamedBody').replace('{id}', saved.id)}`
+            : t('routing.savedBody'),
+          holdMs: 4200,
+        })
       }
       const remove = async id => {
         const answer = await post('/combos', { combos: chains.filter(chain => chain.id !== id) })

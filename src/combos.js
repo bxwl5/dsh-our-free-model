@@ -128,8 +128,10 @@ export function comboId(name) {
  * （Cherry Studio、curl、各种 SDK）与 HTTP 路径都要原样携带它：
  * - `combo:` 前缀**必带**（不带则自动补上）：它是插件自己的命名空间，防止
  *   与真实模型 id / 渠道行撞名（`parseProviderModelId` 依赖这个约定）；
- * - 只允许小写字母 / 数字 / 连字符（与 `comboId` 的 slug 规则一致），长度
- *   3–48，不能全空 —— 保证跨端（URL path、JSON、日志）都安全；
+ * - 允许小写字母 / 数字 / 连字符 / 点号（2026-11-29 用户实测要求：`glm.5.3`
+ *   这类带点的名字要能用）。点号在 OpenAI 兼容的 `model` 字段里是合法字符
+ *   （`gpt-4.1`、`claude-3.5-sonnet` 全都带点），且不与任何既有 id 冲突；
+ *   长度 3–48，不能以连字符或点开头/结尾 —— 保证跨端（URL path、JSON、日志）安全；
  * - 不做「自动 slug 化」：用户敲什么就是什么（规范化为小写），敲了非法字符
  *   由 UI/接口直接拒绝并说明原因，而不是悄悄改名 —— 悄悄改名正是这次
  *   「ID 丑」问题的反面（`combo:u-<hash>` 用户既看不懂也记不住）。
@@ -139,8 +141,9 @@ export function comboId(name) {
 export function customComboId(value) {
   const raw = String(value ?? '').trim().toLowerCase()
   const body = raw.startsWith(COMBO_PREFIX) ? raw.slice(COMBO_PREFIX.length) : raw
-  if (!/^[a-z0-9][a-z0-9-]{2,47}$/.test(body)) return ''
-  if (body.endsWith('-')) return ''
+  if (!/^[a-z0-9][a-z0-9.-]{2,47}$/.test(body)) return ''
+  // 不能以连字符/点结尾；点不能连续（`a..b` 看起来就是打错了）
+  if (/[.-]$/.test(body) || /\.\./.test(body)) return ''
   return `${COMBO_PREFIX}${body}`
 }
 

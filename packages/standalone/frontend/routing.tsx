@@ -115,6 +115,8 @@ export function Routing({ host, active }: { host: Host; active: boolean }) {
            这个表单底下，会被读成表单的一部分。 */
         ? <ChainEditor
           key={draft.id === '' ? 'new' : draft.id}
+          /* ⚠ key 故意用「编辑起点的 id」而不是 row.id：改 ID 时组件不能重挂，
+             否则 name/members 等未保存的编辑状态全部丢失。 */
           chain={draft} candidates={candidates} busy={busy} host={host}
           onCancel={() => { setDraft(undefined); setNotice('') }}
           onSave={row => void run(async () => {
@@ -263,10 +265,10 @@ function ChainEditor({ chain, candidates, busy, host, onSave, onCancel }: {
 
       <div className="routing-field routing-field-grow">
         <label className="field-label" htmlFor="routing-custom-id">自定义 ID（可选）</label>
-        <Input id="routing-custom-id" value={customId} placeholder="例如：main-chain" disabled={busy}
-          className={idError !== '' ? 'is-invalid' : undefined}
-          onChange={event => { setCustomId(event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '')); setIdError('') }} />
-        <span className="footnote">{idError !== '' ? idError : '留空则由名称自动生成；只允许小写字母、数字、连字符'}</span>
+        <Input id="routing-custom-id" value={customId} placeholder="例如：main-chain 或 glm.5.3" disabled={busy}
+          invalid={idError !== ''}
+          onChange={event => { setCustomId(event.target.value.toLowerCase().replace(/[^a-z0-9.-]/g, '').replace(/\.{2,}/g, '.')); setIdError('') }} />
+        <span className="footnote">{idError !== '' ? idError : '留空则由名称自动生成；允许小写字母、数字、点、连字符'}</span>
       </div>
 
       <div className="routing-field">
@@ -338,8 +340,12 @@ function ChainEditor({ chain, candidates, busy, host, onSave, onCancel }: {
         // 不能以连字符开头或结尾。非法则就地提示、不发请求 —— 后端虽会回落派生，
         // 但「悄悄改名」正是这次要消灭的行为。
         const raw = customId.trim()
-        if (raw !== '' && !/^[a-z0-9][a-z0-9-]{1,46}[a-z0-9]$|^[a-z0-9]{3}$/.test(raw)) {
-          setIdError('ID 需为 3–48 位小写字母、数字或连字符，且不以连字符开头/结尾')
+        if (raw !== '' && !/^[a-z0-9][a-z0-9.-]{2,47}$/.test(raw)) {
+          setIdError('ID 需为 3–48 位小写字母、数字、点或连字符')
+          return
+        }
+        if (raw !== '' && (/[.-]$/.test(raw) || /\.\./.test(raw))) {
+          setIdError('ID 不能以连字符/点结尾，点不能连续')
           return
         }
         onSave({
