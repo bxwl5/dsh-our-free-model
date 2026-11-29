@@ -64,8 +64,8 @@
     },
     {
       "path": "src/adapter.js",
-      "size": 71231,
-      "sha256": "06b65eebb974f01e63c4baa31453051d4dc18b8f4c79d2301c1990ffbea6e0c0"
+      "size": 71280,
+      "sha256": "e3cd97804285f6bdba0e5b3cfd7c99841a030a819fb66dc8748730689af1eb59"
     },
     {
       "path": "src/anthropic.js",
@@ -74,8 +74,8 @@
     },
     {
       "path": "src/catalog.js",
-      "size": 20184,
-      "sha256": "1539344cd6b3c1b4eab159b03be2bf8ef37948188a5b86e1e655c3edb0c4a766"
+      "size": 20261,
+      "sha256": "d47de238875045076b87492879de96e3fb14b48ea21a05c0af790c76e47dea90"
     },
     {
       "path": "src/chan-relay.js",
@@ -84,8 +84,8 @@
     },
     {
       "path": "src/channel-catalog.js",
-      "size": 20830,
-      "sha256": "0d3c150d5c6dcaa4ef35d2dfa1a63e542cc4b3af758556559ad64a35a376b892"
+      "size": 21557,
+      "sha256": "d8bb877d91f2f05374ce58a2809582f26db60c9467fff29dee24feab9854afd8"
     },
     {
       "path": "src/channel.js",
@@ -94,8 +94,8 @@
     },
     {
       "path": "src/combos.js",
-      "size": 15709,
-      "sha256": "ba837ff0915b5d79655d309f6044576e5f75313485376b88ce88b4b6f80f644c"
+      "size": 15744,
+      "sha256": "d847e04b8141a806480252912f2e56e2da0fbdededfb3d5947002b7e4578f2e5"
     },
     {
       "path": "src/core/channel-usage.js",
