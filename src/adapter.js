@@ -93,7 +93,7 @@ import { createChannel } from './channel.js'
 import { recoveryPolicy, canRecover, canRecoverSilentStop, recoveryMessages, continuationMessages, checkpointFits, addUsage, createBlockTracker } from './recovery.js'
 import { isKiloEntry } from './catalog.js'
 import { isComboEntry, comboChain, noteComboServed, comboRotationSlot } from './combos.js'
-import { isChannelEntry, parseChannelModelId, FALLBACK_CONTEXT_WINDOW } from './channel-catalog.js'
+import { isChannelEntry, parseChannelModelId, FALLBACK_CONTEXT_WINDOW, FALLBACK_MAX_OUTPUT } from './channel-catalog.js'
 import { applyTokenSavers, saverConfig } from './token-saver/index.js'
 import { classifyFailure, describeVerdict, shouldAdvance } from './route/classify.js'
 import { FALLBACK_IMAGE_PRICING } from './image-pricing.js'
@@ -228,7 +228,7 @@ export class FreeModelAdapter {
         defaultMaxTokens: 8192,
       }
     }
-    const ceiling = Math.min(entry.maxOutput ?? 32768, state.settings.defaultMaxTokens ?? 32768)
+    const ceiling = Math.min(entry.maxOutput ?? FALLBACK_MAX_OUTPUT, state.settings.defaultMaxTokens ?? FALLBACK_MAX_OUTPUT)
     const efforts = effortsFor(entry, undefined, state.settings.defaultMaxTokens)
     return {
       provider,

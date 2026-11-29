@@ -53,6 +53,18 @@ export const CHANNEL_PREFIX = 'channel:'
 export const FALLBACK_CONTEXT_WINDOW = 512_000
 
 /**
+ * 「未知时的输出上限兜底」（2026-11-29 由 32768 提到 128000，用户要求）。
+ *
+ * 语义：渠道/模型**没有声明**输出上限时，catalog 行展示与 ceiling 计算用的值。
+ * 它**不是**发给上游的数值 —— 实际生效仍受 `min(entry.maxOutput, defaultMaxTokens)`
+ * 与上游自身的拒绝约束。128000 与主流渠道的实测声明（buddy / officeace /
+ * minimax / zcode 均为 128000）对齐，比 32768 的老兜底更不容易让用户误判
+ * 「模型只能输出 33K」。已声明上限的渠道（codearts 65536、trae 64000…）
+ * 用它们自己的值，与本常量无关。
+ */
+export const FALLBACK_MAX_OUTPUT = 128_000
+
+/**
  * 历次用过的伪装值。回灌磁盘/进程内缓存时要跳过它们 —— 否则冷启动那轮
  * 残缺快照会把占位符当成真值一路传下去。真实模型恰好等于这些数值时跳过
  * 也无害(回退值同值)。
@@ -138,7 +150,7 @@ export function buildChannelCatalog(rosters) {
         vision: Array.isArray(model.inputModalities) && model.inputModalities.includes('image'),
         reasoning: true,
         contextWindow: Number.isFinite(contextWindow) && contextWindow > 0 ? Math.trunc(contextWindow) : FALLBACK_CONTEXT_WINDOW,
-        maxOutput: Number.isFinite(maxOutput) && maxOutput > 0 ? Math.trunc(maxOutput) : 32768,
+        maxOutput: Number.isFinite(maxOutput) && maxOutput > 0 ? Math.trunc(maxOutput) : FALLBACK_MAX_OUTPUT,
         // The host owns the thinking menu for its own providers and applies the
         // right one on dispatch; this plugin must not claim to know it.
         canDisableThinking: false,
@@ -189,7 +201,7 @@ export function reviveChannelCatalog(stored) {
       vision: row.vision === true,
       reasoning: row.reasoning !== false,
       contextWindow: Number.isFinite(contextWindow) && contextWindow > 0 ? Math.trunc(contextWindow) : FALLBACK_CONTEXT_WINDOW,
-      maxOutput: Number.isFinite(maxOutput) && maxOutput > 0 ? Math.trunc(maxOutput) : 32768,
+      maxOutput: Number.isFinite(maxOutput) && maxOutput > 0 ? Math.trunc(maxOutput) : FALLBACK_MAX_OUTPUT,
       canDisableThinking: row.canDisableThinking !== false,
       regionSensitive: row.regionSensitive === true,
       providerModel: typeof row.providerModel === 'string' && row.providerModel !== '' ? row.providerModel : parsed.model,

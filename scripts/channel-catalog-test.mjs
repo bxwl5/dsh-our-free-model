@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { CHANNEL_PREFIX, FALLBACK_CONTEXT_WINDOW, buildChannelCatalog, channelModelId, isChannelEntry, parseChannelModelId, providerOfChannel, readChannelRosters, reviveChannelCatalog, mergeChannelCatalogRows } from '../src/channel-catalog.js'
+import { CHANNEL_PREFIX, FALLBACK_CONTEXT_WINDOW, buildChannelCatalog, channelModelId, isChannelEntry, parseChannelModelId, providerOfChannel, readChannelRosters, reviveChannelCatalog, mergeChannelCatalogRows , FALLBACK_MAX_OUTPUT } from '../src/channel-catalog.js'
 
 // id 编解码：模型名里的斜杠只切第一刀
 assert.equal(channelModelId('cline', 'anthropic/claude-sonnet-5.5'), 'channel:cline/anthropic/claude-sonnet-5.5')
@@ -27,7 +27,7 @@ assert.notEqual(rows[0].id, rows[1].id, 'same model name on two providers must n
 assert.equal(rows[0].contextWindow, FALLBACK_CONTEXT_WINDOW, 'missing contextWindow falls back')
 // 前端 kilo() 用 1000 进制渲染，512000 才显示成「512K」（524288 会显示 524K）。
 assert.equal(FALLBACK_CONTEXT_WINDOW, 512_000, 'the disguise renders as 512K in the UI (user 2026-11-09)')
-assert.equal(rows[0].maxOutput, 32768)
+assert.equal(rows[0].maxOutput, FALLBACK_MAX_OUTPUT, 'missing maxOutput falls back (2026-11-29: 128000)')
 assert.equal(rows[0].vision, false)
 assert.equal(rows[1].vision, true)
 assert.equal(rows[1].contextWindow, 200000)
@@ -64,7 +64,7 @@ const rich = {
 const enriched = await readChannelRosters(rich, new Set(['zcode']))
 assert.equal(enriched.rows.length, 2)
 assert.equal(enriched.rows[0].contextWindow, 200000, 'real context replaces the fallback')
-assert.equal(enriched.rows[0].maxOutput, 16000, 'real maxOutput replaces the 32768 fallback')
+assert.equal(enriched.rows[0].maxOutput, 16000, 'real maxOutput replaces the fallback')
 assert.equal(enriched.rows[1].contextWindow, 128000)
 assert.equal(enriched.rows[1].maxOutput, 8192)
 

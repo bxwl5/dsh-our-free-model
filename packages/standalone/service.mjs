@@ -530,7 +530,7 @@ export async function startStandalone({
            * 2026-11-29（用户问「输出真的只有 33k 吗」）：渠道行来自 worker 的
            * `models()`，里面字段名是 **`max_tokens`**（`toOpenAiModels` 的命名），
            * 而网关 `/v1/models` 的规范名是 **`max_output_tokens`** —— 名字不同
-           * ⇒ 渠道行在上一直缺这个字段，客户端只能看到 combo 行的 32768 兜底，
+           * ⇒ 渠道行在上一直缺这个字段，客户端只能看到 combo 行的兜底（现 128000），
            * 误以为「全部模型输出只有 33K」。这里统一翻成规范名；`max_tokens`
            * 保留原样（面板消费它），两处数据同源不冲突。
            */
