@@ -199,6 +199,7 @@ window.__ModuleLoader__.load({
         'reload.failed': '热重载失败：{reason}',
         'nav.tab.free': '免费模型',
         'nav.tab.channels': '渠道接入',
+        'nav.tab.custom': '自定义接入',
         'free.title': '免费模型',
         'free.sub': '免登录、免 Key、免配置：模型清单跟随上游刷新，可用性由这台机器实测。',
         'free.tankLabel': '免费车道可用度',
@@ -545,7 +546,7 @@ window.__ModuleLoader__.load({
         'routing.unpickModel': '再点一次移出链路',
         'routing.picked': '已加入',
         // ── 自定义接口（渠道页独立分区，2026-11-30）─────────────────────────
-        'custom.title': '自定义接口',
+        'custom.title': '自定义接入',
         'custom.sub': '接入自备 Key 的 OpenAI 兼容 / Anthropic 上游：模型手工维护，Key 明文只存本机，列表与测连永不回传完整密钥。',
         'custom.add': '新增接口',
         'custom.empty': '还没有自定义接口。填一个 base URL 和 API Key，就能把自备的上游接进本插件的路由。',
@@ -775,6 +776,7 @@ window.__ModuleLoader__.load({
         'reload.failed': 'Hot reload failed: {reason}',
         'nav.tab.free': 'Free models',
         'nav.tab.channels': 'Channels',
+        'nav.tab.custom': 'Custom access',
         'free.title': 'Free models',
         'free.sub': 'No login, no key, no setup: the roster follows upstream, availability is measured from this machine.',
         'free.tankLabel': 'Free-lane availability',
@@ -1100,7 +1102,7 @@ window.__ModuleLoader__.load({
         'routing.unpickModel': 'Click again to remove from the chain',
         'routing.picked': 'Added',
         'routing.channel.combo': 'Chain',
-        'custom.title': 'Custom endpoints',
+        'custom.title': 'Custom access',
         'custom.sub': 'Bring-your-own-key OpenAI-compatible / Anthropic upstreams: the model roster is hand-maintained, keys stay on this machine, and the list or a connectivity test never returns a full key.',
         'custom.add': 'Add endpoint',
         'custom.empty': 'No custom endpoints yet. Enter a base URL and an API key to wire your own upstream into this plugin\'s routing.',
@@ -4567,12 +4569,23 @@ window.__ModuleLoader__.load({
             results: Array.isArray(auto?.results) ? auto.results : [],
             channelName: id => CHANNEL_PROVIDERS.find(row => row.id === id)?.name ?? id,
             t,
-          }),
-          // 自定义接口分区（2026-11-30）：排在渠道卡片与两个汇总板块之后，
-          // 用自己的分区展示（不进 CHANNEL_PROVIDERS 网格 —— 那些卡片是登录
-          // 入口，自定义接口没有登录流程，混进去只会让人误以为也要"登录"）。
-          h(CustomEndpointsSection, { t, rpc, available })),
+          })),
         error !== '' && !failed ? h('p', { className: 'ofm_note' }, `${t('chan.error').replace('{reason}', error)}`) : null)
+    }
+
+    /**
+     * 「自定义接入」独立页（2026-11-30）。
+     *
+     * ⚠️ 为什么不放在渠道页里：渠道卡片是**登录入口**（扫码/短信），而自定义
+     * 接口是**手填 baseUrl + Key**，两者心智不同；上游原版的自定义接入也是
+     * 单开一页。独立页还能放自己的说明与统计，不必挤在 15 张卡片下面。
+     */
+    function CustomAccessPage(props) {
+      const { t, ctx } = props
+      const { available, rpc } = useChannelRpc(ctx)
+      return h(Fragment, null,
+        h(PageHero, { title: t('custom.title'), sub: t('custom.sub') }),
+        h(CustomEndpointsSection, { t, rpc, available }))
     }
 
     /**
@@ -6584,6 +6597,7 @@ window.__ModuleLoader__.load({
       const tabs = [
         ['free', t('nav.tab.free'), counts.available ?? 0],
         ['channels', t('nav.tab.channels'), CHANNEL_PROVIDERS.length],
+        ['custom', t('nav.tab.custom'), null],
         ['saver', t('nav.tab.saver'), null],
         ['routing', t('nav.tab.routing'), data.catalog.filter(m => m.channel === 'combo').length],
         ['ledger', t('nav.tab.ledger'), null],
@@ -6604,7 +6618,9 @@ window.__ModuleLoader__.load({
           }, label, num === null ? null : h('span', { className: 'ofm_tabnum' }, String(num))))),
         h('span', { className: 'ofm_navspacer' }))
 
-      const page = tab === 'channels'
+      const page = tab === 'custom'
+        ? h(CustomAccessPage, { t, ctx })
+        : tab === 'channels'
         ? h(ChannelsPage, { t, ctx, summary })
           : tab === 'saver'
             ? h(SaverPage, { t })
