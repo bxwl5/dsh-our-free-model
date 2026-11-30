@@ -67252,6 +67252,73 @@ function registerChannelPackEndpoints(ctx, pool, codearts, buddy, workbuddy, qod
         return { ok: true, value: await smsFlow.verify(code) };
       }
       /**
+       * 重放**浏览器授权回调**：把用户地址栏里那条「打不开的 127.0.0.1 链接」
+       * 交给宿主自己去访问。
+       *
+       * ## 为什么这条缝存在
+       *
+       * OAuth 类渠道的 `redirect_uri` 是 `http://127.0.0.1:<port>/…`，监听器在
+       * **宿主**上。用户在另一台机器的浏览器里完成授权后，浏览器跳回那个地址 →
+       * 打不开（Connection refused），**但地址栏里 code/state 是完整的**。
+       * 以前只能靠 SSH 隧道把端口搬过来；现在把 URL 贴回来即可 —— 宿主向
+       * 同一个 host:port 发一次 GET，等着的 flow 立即收到回调。
+       *
+       * ## 安全边界（不是可选的）
+       *
+       * 本方法等价于「让宿主访问自己的某个本地端口」。为保证它**不能**变成
+       * 任意 SSRF 出口，只接受：
+       * - `http:`（`https:` 到 loopback 没有意义，且多半是粘贴错了）；
+       * - host 是 loopback（`127.0.0.1` / `localhost` / `[::1]`）；
+       * - 路径不以管理面前缀开头，端口不是管理面端口。
+       *
+       * 回调的 state/code 校验仍在各渠道 flow 内 —— 这里不重复判据，
+       * 否则会出现「RPC 认了、flow 不认」的分裂。
+       */
+      case "login.callback": {
+        const req = payload;
+        const raw = typeof req.url === "string" ? req.url.trim() : "";
+        const reject = (message2) => ({ ok: false, error: { code: "bad-request", message: message2 } });
+        if (raw === "") return reject("\u7F3A\u5C11\u56DE\u8C03\u94FE\u63A5\uFF08\u8BF7\u628A\u6D4F\u89C8\u5668\u5730\u5740\u680F\u91CC\u90A3\u6761 http://127.0.0.1:\u2026 \u7684 URL \u6574\u6761\u8D34\u8FC7\u6765\uFF09");
+        let target;
+        try {
+          target = new URL(raw);
+        } catch {
+          return reject("\u56DE\u8C03\u94FE\u63A5\u4E0D\u662F\u5408\u6CD5 URL");
+        }
+        const hostname = target.hostname.toLowerCase();
+        const loopback2 = hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1" || hostname === "[::1]";
+        if (!loopback2 || target.protocol !== "http:") {
+          return reject("\u53EA\u63A5\u53D7\u5F62\u5982 http://127.0.0.1:<\u7AEF\u53E3>/\u2026 \u7684\u672C\u5730\u56DE\u8C03\u94FE\u63A5\uFF08\u628A\u6D4F\u89C8\u5668\u5730\u5740\u680F\u6574\u6761\u590D\u5236\u8FC7\u6765\uFF09");
+        }
+        if (target.pathname.startsWith("/api/management") || target.port === "18900") {
+          return reject("\u94FE\u63A5\u6307\u5411\u7BA1\u7406\u63A5\u53E3\uFF0C\u4E0D\u662F\u767B\u5F55\u56DE\u8C03");
+        }
+        let delivered = false;
+        let status;
+        let body = "";
+        let error = "";
+        try {
+          const response = await directFetch(target.toString(), {
+            method: "GET",
+            redirect: "manual",
+            signal: AbortSignal.timeout(15e3)
+          });
+          status = response.status;
+          delivered = response.ok;
+          const text = await response.text();
+          body = text.slice(0, 400);
+        } catch (caught) {
+          error = caught instanceof Error ? caught.message : String(caught);
+        }
+        const value = {
+          delivered,
+          ...status === void 0 ? {} : { status },
+          ...body === "" ? {} : { body },
+          ...error === "" ? {} : { error }
+        };
+        return { ok: true, value };
+      }
+      /**
        * 下发短信验证码（**仅 Loomy，备用登录路径**）。
        *
        * ⚠️ 主路径是**微信扫码**（`account.create` 返回本地弹窗页）。

@@ -172,6 +172,8 @@ import type {
   RpcPollLoginRequest,
   RpcPollLoginResponse,
   RpcSmsLoginRequest,
+  RpcLoginCallbackRequest,
+  RpcLoginCallbackResponse,
   RpcUpdateAccountRequest,
   RpcDeleteAccountRequest,
   RpcReorderAccountsRequest,
@@ -2846,6 +2848,78 @@ function registerChannelPackEndpoints(
           return { ok: false, error: { code: 'flow-not-sms', message: '该登录流程不是短信形态' } }
         }
         return { ok: true, value: await smsFlow.verify(code) }
+      }
+
+      /**
+       * 重放**浏览器授权回调**：把用户地址栏里那条「打不开的 127.0.0.1 链接」
+       * 交给宿主自己去访问。
+       *
+       * ## 为什么这条缝存在
+       *
+       * OAuth 类渠道的 `redirect_uri` 是 `http://127.0.0.1:<port>/…`，监听器在
+       * **宿主**上。用户在另一台机器的浏览器里完成授权后，浏览器跳回那个地址 →
+       * 打不开（Connection refused），**但地址栏里 code/state 是完整的**。
+       * 以前只能靠 SSH 隧道把端口搬过来；现在把 URL 贴回来即可 —— 宿主向
+       * 同一个 host:port 发一次 GET，等着的 flow 立即收到回调。
+       *
+       * ## 安全边界（不是可选的）
+       *
+       * 本方法等价于「让宿主访问自己的某个本地端口」。为保证它**不能**变成
+       * 任意 SSRF 出口，只接受：
+       * - `http:`（`https:` 到 loopback 没有意义，且多半是粘贴错了）；
+       * - host 是 loopback（`127.0.0.1` / `localhost` / `[::1]`）；
+       * - 路径不以管理面前缀开头，端口不是管理面端口。
+       *
+       * 回调的 state/code 校验仍在各渠道 flow 内 —— 这里不重复判据，
+       * 否则会出现「RPC 认了、flow 不认」的分裂。
+       */
+      case 'login.callback': {
+        const req = payload as RpcLoginCallbackRequest
+        const raw = typeof req.url === 'string' ? req.url.trim() : ''
+        const reject = (message: string): { ok: false; error: { code: string; message: string } } =>
+          ({ ok: false, error: { code: 'bad-request', message } })
+        if (raw === '') return reject('缺少回调链接（请把浏览器地址栏里那条 http://127.0.0.1:… 的 URL 整条贴过来）')
+        let target: URL
+        try {
+          target = new URL(raw)
+        } catch {
+          return reject('回调链接不是合法 URL')
+        }
+        const hostname = target.hostname.toLowerCase()
+        const loopback = hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '::1' || hostname === '[::1]'
+        if (!loopback || target.protocol !== 'http:') {
+          return reject('只接受形如 http://127.0.0.1:<端口>/… 的本地回调链接（把浏览器地址栏整条复制过来）')
+        }
+        // 管理面自身也在 loopback 上：挡住它，避免有人把「重放回调」当成
+        // 「让宿主替自己调管理接口」的跳板。
+        if (target.pathname.startsWith('/api/management') || target.port === '18900') {
+          return reject('链接指向管理接口，不是登录回调')
+        }
+        let delivered = false
+        let status: number | undefined
+        let body = ''
+        let error = ''
+        try {
+          const response = await directFetch(target.toString(), {
+            method: 'GET',
+            redirect: 'manual',
+            signal: AbortSignal.timeout(15_000),
+          })
+          status = response.status
+          delivered = response.ok
+          const text = await response.text()
+          // 只留排障需要的片段：回调页整页 HTML 对用户没有意义。
+          body = text.slice(0, 400)
+        } catch (caught) {
+          error = caught instanceof Error ? caught.message : String(caught)
+        }
+        const value: RpcLoginCallbackResponse = {
+          delivered,
+          ...(status === undefined ? {} : { status }),
+          ...(body === '' ? {} : { body }),
+          ...(error === '' ? {} : { error }),
+        }
+        return { ok: true, value }
       }
 
       /**

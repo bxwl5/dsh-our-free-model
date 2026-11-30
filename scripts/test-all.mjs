@@ -86,6 +86,9 @@ const suites = [
   // （Docker 管理接口、聊天机器人）拿得到 flowId 却发不出码的那条缝。
   // 用例全部落在 flow 的**纯校验分支**上，一个字节都不出网、一条短信都不发。
   ['login-sms-rpc', 'login-sms-rpc-test.mjs', []],
+  // 浏览器授权回调**粘贴重放**（login.callback）：把用户地址栏里那条打不开的
+  // 127.0.0.1 链接交给宿主自己 GET，省掉 SSH 隧道。含 SSRF 边界的拒绝路径。
+  ['login-callback-rpc', 'login-callback-rpc-test.mjs', []],
   // 元测试：只导出 verify* 的测试模块必须有「直接运行即失败」的守卫（防假绿复发）。
   ['test-entrypoint-guard', 'test-entrypoint-guard-test.mjs', []],
   // 守卫：路由候选必须按需重读渠道名册，且不得订阅 llm/adapters-updated

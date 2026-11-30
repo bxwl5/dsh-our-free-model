@@ -241,6 +241,39 @@ export interface RpcSmsLoginRequest {
   code?: string
 }
 
+/**
+ * RPC: 重放**浏览器授权回调**（把浏览器地址栏里那条打不开的链接交给宿主）。
+ *
+ * ## 背景
+ *
+ * OAuth 类渠道（codearts / buddy / qoder / trae / cline / commandcode /
+ * antigravity / zcode）在宿主上起一个 `127.0.0.1:<port>` 的本地回调监听。
+ * 如果用户是在**另一台机器**的浏览器里点授权，浏览器跳回
+ * `http://127.0.0.1:<port>/...?code=…&state=…` 时打不开 —— 但**地址栏里那条
+ * URL 是完整的**。`login.callback` 就是把那条 URL 接回来：用宿主自己去 GET
+ * 同一个 host:port，等着的 flow 立刻收到回调。
+ *
+ * ⚠️ 只允许 loopback host + http（见 case 内的拒绝路径）：这个能力等价于
+ *    「让宿主向自己的某个本地端口发一次 GET」，必须不能变成任意 SSRF 出口。
+ */
+export interface RpcLoginCallbackRequest {
+  /** 发起登录的渠道（仅用于报错文案与日志，不参与寻址）。 */
+  provider?: string
+  /** 用户在浏览器地址栏里复制的那条回调 URL。 */
+  url: string
+}
+
+export interface RpcLoginCallbackResponse {
+  /** 宿主侧监听器是否吃下了这次回调（HTTP 2xx）。 */
+  delivered: boolean
+  /** 监听器回的状态码；没连上则为空。 */
+  status?: number
+  /** 监听器回的正文片段（排障用，截断）。 */
+  body?: string
+  /** 转发失败时的可读原因。 */
+  error?: string
+}
+
 export interface RpcUpdateAccountRequest {
   accountId: string
   patch: Partial<Pick<ProviderAccountEntry, 'nickname' | 'enabled'>>
