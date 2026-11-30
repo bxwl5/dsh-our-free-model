@@ -29,8 +29,8 @@
     },
     {
       "path": "client.js",
-      "size": 510249,
-      "sha256": "ab327d2de04551202aa9cb8afce446b91e1b391652377fbbc3b3cc051c1f748b"
+      "size": 510891,
+      "sha256": "7360efc356cdb0bd6e8ac41cacc6acf1c37ea7ec6ebffd689579d7efbb1d0ec7"
     },
     {
       "path": "cordis.patch.yml",
@@ -344,8 +344,8 @@
     },
     {
       "path": "vendor/channel-pack/pack.js",
-      "size": 3216323,
-      "sha256": "ac2be13c4178ff46cb9a83078286dfff7b22ecbfc6de5b04edb04049ad59cd99"
+      "size": 3219702,
+      "sha256": "19f3185ddda66936fa2bcf1dcd5b9067a9141cbf78b69a58cee9981df3e49f70"
     },
     {
       "path": "vendor/channel-pack/qoder-auth-wasm.wasm",
