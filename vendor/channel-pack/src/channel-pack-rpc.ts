@@ -171,6 +171,7 @@ import type {
   RpcCreateAccountResponse,
   RpcPollLoginRequest,
   RpcPollLoginResponse,
+  RpcSmsLoginRequest,
   RpcUpdateAccountRequest,
   RpcDeleteAccountRequest,
   RpcReorderAccountsRequest,
@@ -2771,6 +2772,80 @@ function registerChannelPackEndpoints(
           if (!isUsableZcodeCredential(parsed)) return { ok: true, value: { done: false } }
         }
         return { ok: true, value: { done: true, success: true } }
+      }
+
+      /**
+       * 短信登录流程的**驱动端点**：发码 / 提交验证码（`autoclaw`、`loomy` 共用）。
+       *
+       * ## 为什么需要它
+       *
+       * `account.create` 对这两个渠道返回 `loginKind: '*-sms'` + `flowId`，
+       * 流程对象进了 `embeddedLoginFlows` 内存表 —— 但**能驱动它的只有两条
+       * 浏览器侧 HTTP 路由**（`LOOMY_SMS_SEND_PATH` 等，给卡片表单用）。
+       * Docker 管理接口与聊天机器人（AstrBot 之类）拿得到 `flowId`，却没有任何
+       * 能发短信的入口，只能提示「去网页点」。
+       *
+       * 这里把同一份 flow 暴露成 RPC：**不另写实现**，`sendCode`/`verify` 直接
+       * 转给 flow —— 网页面板与 RPC 走的是同一条路径，不存在两套判据。
+       *
+       * ⚠️ **绝不在 RPC 里自己发短信**：短信是真实副作用，只能由用户显式动作
+       *   触发（与 `account.create` 里「不在 create 时发码」同一条约束）。
+       * ⚠️ **不新建流程**：`flowId` 未知（已超时/已清理/客户端乱造）一律报错
+       *   而不是静默起一条新流程 —— 否则用户以为在接着上次登录，实际换了
+       *   一个 flow，手机号与 msgid 全对不上。
+       * ⚠️ 手机号/验证码的**格式校验交给 flow**（`normalizeLoomyPhone` 等），
+       *    RPC 只挡空值：两套判据必然漂移。
+       */
+      case 'login.sms.send':
+      case 'login.sms.verify': {
+        const req = payload as RpcSmsLoginRequest
+        const provider = typeof req.provider === 'string' ? req.provider.trim() : ''
+        const flowId = typeof req.flowId === 'string' ? req.flowId.trim() : ''
+        if (provider !== AUTOCLAW.id && provider !== LOOMY.id) {
+          return {
+            ok: false,
+            error: { code: 'bad-request', message: `该 provider 不支持短信登录：${provider || '(空)'}` },
+          }
+        }
+        if (flowId === '') {
+          return {
+            ok: false,
+            error: { code: 'bad-request', message: '缺少 flowId（请先用 account.create 发起登录）' },
+          }
+        }
+        const flow = embeddedLoginFlows.get(flowId)
+        if (flow === undefined) {
+          return {
+            ok: false,
+            error: { code: 'flow-not-found', message: '登录流程不存在或已结束，请重新发起登录' },
+          }
+        }
+        // 内存表里两种流程形状相同（sendCode/verify/result/close），但类型上
+        // 是两个 interface；按方法查一次成员存在性即可，不必分派两次。
+        const smsFlow = flow as {
+          sendCode?: (phone: string) => Promise<{ ok: boolean; message?: string }>
+          verify?: (code: string) => Promise<{ ok: boolean; message?: string }>
+        }
+        if (method === 'login.sms.send') {
+          const phone = typeof req.phone === 'string' ? req.phone.trim() : ''
+          if (phone === '') {
+            return { ok: false, error: { code: 'bad-request', message: '缺少手机号' } }
+          }
+          if (typeof smsFlow.sendCode !== 'function') {
+            return { ok: false, error: { code: 'flow-not-sms', message: '该登录流程不是短信形态' } }
+          }
+          // flow 自己保证「冷却/已结束/归一化失败」都走 `{ ok:false, message }`
+          // 这条正常返回路径，所以这里原样透传，不重写文案。
+          return { ok: true, value: await smsFlow.sendCode(phone) }
+        }
+        const code = typeof req.code === 'string' ? req.code.trim() : ''
+        if (code === '') {
+          return { ok: false, error: { code: 'bad-request', message: '缺少验证码' } }
+        }
+        if (typeof smsFlow.verify !== 'function') {
+          return { ok: false, error: { code: 'flow-not-sms', message: '该登录流程不是短信形态' } }
+        }
+        return { ok: true, value: await smsFlow.verify(code) }
       }
 
       /**

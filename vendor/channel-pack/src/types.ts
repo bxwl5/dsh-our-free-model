@@ -219,6 +219,28 @@ export interface RpcPollLoginResponse {
   error?: string
 }
 
+/**
+ * RPC: 驱动**短信登录**流程（`autoclaw` / `loomy`）。
+ *
+ * `account.create` 已经返回了 `flowId`（流程对象存在 `embeddedLoginFlows`
+ * 内存表里），但此前驱动它**只有两条浏览器侧路由**
+ *（`POST /api/channel-pack/login/<provider>/send|verify`）。跨进程客户端
+ *（Docker 管理接口、聊天机器人）拿得到 `flowId` 却发不出短信 —— 这个请求
+ * 形状就是补那条缝：`provider` + `flowId`，再带**手机号**或**验证码**。
+ *
+ * ⚠️ 手机号/验证码的格式校验**不在这里做**：上游归一化与判据在各自 flow
+ * 内（`normalizeLoomyPhone` 等）。RPC 只做「字符串非空」这一层，
+ * 否则会出现「RPC 收下、flow 拒绝」的两套判据。
+ */
+export interface RpcSmsLoginRequest {
+  provider: string
+  flowId: string
+  /** `login.sms.send` 用：手机号（原始输入，归一化交给 flow）。 */
+  phone?: string
+  /** `login.sms.verify` 用：短信验证码。 */
+  code?: string
+}
+
 export interface RpcUpdateAccountRequest {
   accountId: string
   patch: Partial<Pick<ProviderAccountEntry, 'nickname' | 'enabled'>>

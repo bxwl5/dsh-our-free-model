@@ -67186,6 +67186,72 @@ function registerChannelPackEndpoints(ctx, pool, codearts, buddy, workbuddy, qod
         return { ok: true, value: { done: true, success: true } };
       }
       /**
+       * 短信登录流程的**驱动端点**：发码 / 提交验证码（`autoclaw`、`loomy` 共用）。
+       *
+       * ## 为什么需要它
+       *
+       * `account.create` 对这两个渠道返回 `loginKind: '*-sms'` + `flowId`，
+       * 流程对象进了 `embeddedLoginFlows` 内存表 —— 但**能驱动它的只有两条
+       * 浏览器侧 HTTP 路由**（`LOOMY_SMS_SEND_PATH` 等，给卡片表单用）。
+       * Docker 管理接口与聊天机器人（AstrBot 之类）拿得到 `flowId`，却没有任何
+       * 能发短信的入口，只能提示「去网页点」。
+       *
+       * 这里把同一份 flow 暴露成 RPC：**不另写实现**，`sendCode`/`verify` 直接
+       * 转给 flow —— 网页面板与 RPC 走的是同一条路径，不存在两套判据。
+       *
+       * ⚠️ **绝不在 RPC 里自己发短信**：短信是真实副作用，只能由用户显式动作
+       *   触发（与 `account.create` 里「不在 create 时发码」同一条约束）。
+       * ⚠️ **不新建流程**：`flowId` 未知（已超时/已清理/客户端乱造）一律报错
+       *   而不是静默起一条新流程 —— 否则用户以为在接着上次登录，实际换了
+       *   一个 flow，手机号与 msgid 全对不上。
+       * ⚠️ 手机号/验证码的**格式校验交给 flow**（`normalizeLoomyPhone` 等），
+       *    RPC 只挡空值：两套判据必然漂移。
+       */
+      case "login.sms.send":
+      case "login.sms.verify": {
+        const req = payload;
+        const provider = typeof req.provider === "string" ? req.provider.trim() : "";
+        const flowId = typeof req.flowId === "string" ? req.flowId.trim() : "";
+        if (provider !== AUTOCLAW.id && provider !== LOOMY.id) {
+          return {
+            ok: false,
+            error: { code: "bad-request", message: `\u8BE5 provider \u4E0D\u652F\u6301\u77ED\u4FE1\u767B\u5F55\uFF1A${provider || "(\u7A7A)"}` }
+          };
+        }
+        if (flowId === "") {
+          return {
+            ok: false,
+            error: { code: "bad-request", message: "\u7F3A\u5C11 flowId\uFF08\u8BF7\u5148\u7528 account.create \u53D1\u8D77\u767B\u5F55\uFF09" }
+          };
+        }
+        const flow = embeddedLoginFlows.get(flowId);
+        if (flow === void 0) {
+          return {
+            ok: false,
+            error: { code: "flow-not-found", message: "\u767B\u5F55\u6D41\u7A0B\u4E0D\u5B58\u5728\u6216\u5DF2\u7ED3\u675F\uFF0C\u8BF7\u91CD\u65B0\u53D1\u8D77\u767B\u5F55" }
+          };
+        }
+        const smsFlow = flow;
+        if (method === "login.sms.send") {
+          const phone = typeof req.phone === "string" ? req.phone.trim() : "";
+          if (phone === "") {
+            return { ok: false, error: { code: "bad-request", message: "\u7F3A\u5C11\u624B\u673A\u53F7" } };
+          }
+          if (typeof smsFlow.sendCode !== "function") {
+            return { ok: false, error: { code: "flow-not-sms", message: "\u8BE5\u767B\u5F55\u6D41\u7A0B\u4E0D\u662F\u77ED\u4FE1\u5F62\u6001" } };
+          }
+          return { ok: true, value: await smsFlow.sendCode(phone) };
+        }
+        const code = typeof req.code === "string" ? req.code.trim() : "";
+        if (code === "") {
+          return { ok: false, error: { code: "bad-request", message: "\u7F3A\u5C11\u9A8C\u8BC1\u7801" } };
+        }
+        if (typeof smsFlow.verify !== "function") {
+          return { ok: false, error: { code: "flow-not-sms", message: "\u8BE5\u767B\u5F55\u6D41\u7A0B\u4E0D\u662F\u77ED\u4FE1\u5F62\u6001" } };
+        }
+        return { ok: true, value: await smsFlow.verify(code) };
+      }
+      /**
        * 下发短信验证码（**仅 Loomy，备用登录路径**）。
        *
        * ⚠️ 主路径是**微信扫码**（`account.create` 返回本地弹窗页）。

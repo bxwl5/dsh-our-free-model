@@ -82,6 +82,10 @@ const suites = [
   ['channel-login-methods', 'channel-login-methods-test.mjs', []],
   // 后台登录失败必须上报给 login.poll（静态守卫，防新增分支只写日志）。
   ['login-failure-reporting', 'login-failure-reporting-test.mjs', []],
+  // 短信登录的 RPC 驱动端点（login.sms.send / login.sms.verify）：跨进程客户端
+  // （Docker 管理接口、聊天机器人）拿得到 flowId 却发不出码的那条缝。
+  // 用例全部落在 flow 的**纯校验分支**上，一个字节都不出网、一条短信都不发。
+  ['login-sms-rpc', 'login-sms-rpc-test.mjs', []],
   // 元测试：只导出 verify* 的测试模块必须有「直接运行即失败」的守卫（防假绿复发）。
   ['test-entrypoint-guard', 'test-entrypoint-guard-test.mjs', []],
   // 守卫：路由候选必须按需重读渠道名册，且不得订阅 llm/adapters-updated
