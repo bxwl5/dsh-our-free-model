@@ -54,7 +54,7 @@ import { createTokenLedgerStore } from './token-ledger-store.js'
 import { attachAnomalyPool } from './llm-register-compat.js'
 import { buddyExpiringWindowDays } from './buddy-balance-rank.js'
 import { BuddyBalanceSelector, pickBuddyAccount } from './buddy-balance-selector.js'
-import { QODER, QODER_CN } from './qoder-product.js'
+import { QODER, QODER_CN, QWENWORK } from './qoder-product.js'
 import { TRAE } from './trae-product.js'
 import { CLINE } from './cline-product.js'
 import { COMMANDCODE } from './commandcode-product.js'
@@ -930,6 +930,47 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     // ⚠️ 取「**本次实际使用**的账号」而非池里默认那一个：池的默认账号可能与之
     // 不同（例如本账号被限流、池已切到别的账号），标错就会让标记落在无辜账号上。
     currentAccountId: () => activeQoderAccountId.get(QODER_CN.id),
+  })
+
+  // ===== 千问办公（qwenwork）=====
+  // 与 Qoder 是**同一套协议实现**的第三个实例（设备码端点同形、clientId 与
+  // Qoder 国际版相同），差异全在 QWENWORK 配置里：gateway.qwenwork.cn、
+  // cosy 1.1.59、account-context/wallets 两个用量端点、`qoderwork/1.2.1`
+  // 客户端指纹、以及**没有**签到/活动端点。刻意不复制任何 qoder*.ts 文件。
+  // 服务名由 `${product.id}Auth` 派生，注册为 ctx.qwenworkAuth。
+  const qwenwork = new QoderAuth(ctx, { product: QWENWORK })
+  const qwenworkAdapter = registerQoderLlm(ctx, {
+    fetchImpl: network.fetch,
+    credentialRef: credentialRef(QWENWORK.defaultCredentialRef),
+    resolveCredential: async (modelId?: string) => {
+      // ⚠️ provider 实参必须用 QWENWORK.id（写死字符串在多产品下会静默查不到账号）。
+      const available = await pool.getAvailableAccount(QWENWORK.id, modelId ?? '')
+      if (available) {
+        activeQoderAccountId.set(QWENWORK.id, available.entry.id)
+        reportLedgerAccount(QWENWORK.id, available.entry.id)
+        return available.credential as QoderCredential
+      }
+      activeQoderAccountId.set(QWENWORK.id, undefined)
+      throwIfAllAccountsRateLimited(QWENWORK, modelId)
+      const resolved = await ctx.credentials.resolve(credentialRef(QWENWORK.defaultCredentialRef))
+      if (!resolved) return undefined
+      try {
+        return JSON.parse(resolved.value) as QoderCredential
+      } catch {
+        return undefined
+      }
+    },
+    refresh: async () => {
+      // 与 qoder/qodercn 同因：必须刷新「解析凭据时用的那一个」账号。
+      const available = await pool.getAvailableAccount(QWENWORK.id, '')
+      if (available) await qwenwork.refreshAccountCredential(available.entry.credentialRef, pool, available.entry.id)
+      else await qwenwork.refresh()
+    },
+    readImage: makeReadImage(ctx),
+    readImageRequest: makeReadImageRequest(ctx),
+    accountPool: pool,
+    product: QWENWORK,
+    currentAccountId: () => activeQoderAccountId.get(QWENWORK.id),
   })
 
   // ===== TRAE（字节 TRAE IDE）服务 =====
@@ -2043,6 +2084,7 @@ const zcodeAdapter = registerZcodeLlm(ctx, {
     ['workbuddy', (p) => workbuddy.refreshAll(p)],
     ['qoder', (p) => qoder.refreshAll(p)],
     ['qodercn', (p) => qoderCn.refreshAll(p)],
+    ['qwenwork', (p) => qwenwork.refreshAll(p)],
     ['trae', (p) => trae.refreshAll(p)],
     ['cline', (p) => cline.refreshAll(p)],
     // ⚠️ Loomy 不可续期：这里只探测**已过期**的账号（见 LoomyAuth.refreshAll）。
@@ -2571,7 +2613,7 @@ const zcodeAdapter = registerZcodeLlm(ctx, {
   // 丢的却是「下一轮工具调用能不能带上签名」。
   ctx.effect(() => () => { void antigravitySigStore.flush().catch(() => {}) })
 
-  registerChannelPackRpc(ctx, pool, service, buddy, workbuddy, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, antigravity, modelAdapters, {
+  registerChannelPackRpc(ctx, pool, service, buddy, workbuddy, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, antigravity, qwenwork, modelAdapters, {
     ...config,
     codeartsFetcher: signedNetwork.fetch,
     // 「异常汇总」扫描**全部已注册渠道**：`modelAdapters` 的键恰好就是它们

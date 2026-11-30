@@ -462,6 +462,9 @@ const REF_PREFIX_TO_PROVIDER: ReadonlyArray<readonly [string, string]> = [
   ['WORKBUDDY', 'workbuddy'],
   ['QODER', 'qoder'],
   ['QODERCN', 'qodercn'],
+  // 第 15 个 provider（千问办公，2026-12-01）。同款坑第 **四** 次：漏加会让
+  // `QWENWORK_ACCOUNT_*` 的账号在 state.json 缺失时静默消失。
+  ['QWENWORK', 'qwenwork'],
   ['TRAE', 'trae'],
   ['CLINE', 'cline'],
   ['LOOMY', 'loomy'],

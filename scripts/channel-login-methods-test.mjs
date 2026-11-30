@@ -88,8 +88,8 @@ const adoptable = parseAdoptableChannels()
 const docSource = read('docs/channel-login-methods.md')
 const doc = parseDocTiers(docSource)
 
-// ── 1) 界面声明本身：15 张卡片（2026-11-05 起五渠道移除），取值都在已知集合内 ──
-assert.equal(client.size, 15, `CHANNEL_PROVIDERS 应为 15 条，实际 ${client.size}`)
+// ── 1) 界面声明本身：16 张卡片（2026-11-05 起五渠道移除；12-01 加千问办公），取值都在已知集合内 ──
+assert.equal(client.size, 16, `CHANNEL_PROVIDERS 应为 16 条（2026-12-01 加千问办公），实际 ${client.size}`)
 for (const [id, login] of client) {
   assert.ok(CLIENT_TO_TIER[login] !== undefined, `${id} 的 login 取值未知：${login}`)
 }

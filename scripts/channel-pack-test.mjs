@@ -138,8 +138,8 @@ try {
   apply(ctx, { disableOpencode: true, disableGlobalFetchScrub: true })
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(adapters.has('opencode'), false, 'disabled account provider is not registered')
-  // 15 个账号渠道（OpenCode 由 disableOpencode 关闭不计入；LobsterAI、AutoClaw 国际版于 2026-10-25，monkeycode/kuku/accio/accio-cn/orcaterm 于 2026-11-05 移除）。
-  assert.equal(adapters.size, 15, 'all other account providers remain registered')
+  // 16 个账号渠道（OpenCode 由 disableOpencode 关闭不计入；LobsterAI、AutoClaw 国际版于 2026-10-25，monkeycode/kuku/accio/accio-cn/orcaterm 于 2026-11-05 移除；千问办公 2026-12-01 加入）。
+  assert.equal(adapters.size, 16, 'all other account providers remain registered')
   assert.equal(adapters.has('commandcode'), true, 'Command Code is registered')
   assert.equal(adapters.has('officeace'), true, 'OfficeAce is registered')
   assert.equal(adapters.has('autoclaw'), true, 'AutoClaw is registered')

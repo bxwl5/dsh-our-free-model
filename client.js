@@ -3322,6 +3322,10 @@ window.__ModuleLoader__.load({
       { id: 'workbuddy', name: 'WorkBuddy 国际版', org: '腾讯 · workbuddy.ai', accent: '#0B63CE', note: '国际版端点：独立账号与积分体系', login: 'browser' },
       { id: 'qoder', name: 'Qoder', org: '阿里系', accent: '#615CED', note: '每日 100 Credits，加密推理端点', login: 'browser' },
       { id: 'qodercn', name: 'Qoder 中国版', org: '阿里系', accent: '#7A6CF0', note: '中国版端点与模型池', login: 'browser' },
+      // 2026-12-01：千问办公（阿里 QwenWork 个人版）。与 Qoder 同一套设备码协议、
+      // 同一个 client_id，但域名/cosy 版本/用量端点都不同；**没有**签到与活动端点
+      //（上游就没有，别给它加 claim 能力，否则面板会出现永远失败的签到按钮）。
+      { id: 'qwenwork', name: '千问办公', org: '阿里系 · QwenWork', accent: '#8B5CF6', note: '设备码登录，3 个模型（标准/高级/Qwen3.8-Max）', login: 'browser' },
       { id: 'trae', name: 'TRAE', org: '字节', accent: '#00BFA6', note: '手机号登录', login: 'browser' },
       { id: 'cline', name: 'Cline', org: 'Cline', accent: '#5B5BD6', note: 'Cline 账号免费额度', login: 'browser' },
       // 2026-11-20：扫码链路失效并下线，Loomy 只剩短信验证码登录。
@@ -3344,6 +3348,8 @@ window.__ModuleLoader__.load({
       workbuddy: {},
       qoder: { claim: true },
       qodercn: { claim: true },
+      // 千问办公：上游无签到/活动端点（magpie 同样标 checkin:false），能力表留空。
+      qwenwork: {},
       trae: { claim: true },
       cline: { unit: 'dollars' },
       // loomy 签到已移除（2026-11-06）：只剩余额查询（credits.balances）。

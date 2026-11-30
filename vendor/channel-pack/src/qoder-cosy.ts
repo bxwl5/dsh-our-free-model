@@ -238,7 +238,15 @@ export function buildCosyHeaders(
   requestUrl: string,
   identity: QoderCosyIdentity,
   now: number = Date.now(),
+  /**
+   * 产品级覆盖。目前只有 `cosyVersion` 需要按产品区分：
+   * Qoder 是 {@link QODER_COSY_VERSION}（1.1.69），千问办公是
+   * {@link QWENWORK_COSY_VERSION}（1.1.59）。两者**不能互换** ——
+   * 对端按它判断协议代次，写错表现为鉴权通过但业务接口报错。
+   */
+  options: { cosyVersion?: string } = {},
 ): Record<string, string> {
+  const cosyVersion = options.cosyVersion ?? QODER_COSY_VERSION
   if (identity.userId === '') throw new Error('Qoder 账号缺少用户标识，无法签名')
   if (identity.authToken === '') throw new Error('Qoder 账号缺少访问令牌，请重新登录')
 
@@ -253,7 +261,7 @@ export function buildCosyHeaders(
   const timestamp = String(Math.floor(now / 1000))
   // 键序照抄：version/requestId/info/cosyVersion/ideVersion。
   const payloadSource = `{"version":"v1","requestId":"${requestId}","info":"${info}",`
-    + `"cosyVersion":"${QODER_COSY_VERSION}","ideVersion":""}`
+    + `"cosyVersion":"${cosyVersion}","ideVersion":""}`
   const payload = Buffer.from(payloadSource, 'utf8').toString('base64')
 
   const sigPath = cosySignaturePath(requestUrl)
@@ -273,7 +281,7 @@ export function buildCosyHeaders(
     'Cosy-Key': cosyKey,
     'Cosy-User': identity.userId,
     'Cosy-Date': timestamp,
-    'Cosy-Version': QODER_COSY_VERSION,
+    'Cosy-Version': cosyVersion,
     'Cosy-Machineid': identity.machineId,
     'Cosy-Machinetoken': identity.machineId,
     'Cosy-Machinetype': MACHINE_TYPE,

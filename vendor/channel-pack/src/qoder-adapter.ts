@@ -743,6 +743,9 @@ export class QoderAdapter extends LlmAdapter {
           name: credential.nickname ?? '',
           email: '',
           machineId: credential.machine_id,
+        }, Date.now(), {
+          // 产品级 cosy 版本：Qoder 1.1.69 / 千问办公 1.1.59（见 product 注释）。
+          ...this.product.cosyVersion === undefined ? {} : { cosyVersion: this.product.cosyVersion },
         })
         const response = await this.fetchImpl(url, {
           method: 'GET',

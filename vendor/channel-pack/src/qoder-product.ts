@@ -178,7 +178,7 @@ export interface QoderProduct {
    * 的差异全部是本配置里的字段值，不存在「CN 要另写一份协议」的情况。
    * 新增同族产品时只加本联合类型的值与一份配置，**不要**复制实现文件。
    */
-  id: 'qoder' | 'qodercn'
+  id: 'qoder' | 'qodercn' | 'qwenwork'
   /** 设置页 / 模型选择器展示名。 */
   displayName: string
   /** 登录与 OAuth 基址。 */
@@ -288,6 +288,28 @@ export interface QoderProduct {
   sashClientType: string
   /** `User-Agent` 头取值前缀（源码拼 `qoder/{version}`）。 */
   userAgentPrefix: string
+  /**
+   * 产品自己的 cosy 协议版本（进签名 payload 与 `Cosy-Version` 头）。
+   *
+   * 缺省用 {@link QODER_COSY_VERSION}（1.1.69）。**千问办公是 1.1.59**，
+   * 是另一条产品线的协议代次，不能与 Qoder 的值互换。
+   */
+  cosyVersion?: string
+  /**
+   * 取用户昵称的路径（相对 `openApiBase`）。
+   *
+   * 缺省 `/api/v1/userinfo`（Qoder 两站）。千问办公是
+   * `/api/v1/adapter/user/account-context?include=user,plan,quota` ——
+   * 它没有 userinfo 端点，昵称藏在 `data.user` 里。
+   */
+  userInfoPath?: string
+  /**
+   * 钱包（分池余额）路径，仅千问办公有：`/api/v1/adapter/user/wallets`。
+   * 缺省不发这条请求。
+   */
+  walletsPath?: string
+  /** 是否有签到/活动端点。缺省 true；千问办公为 false（上游没有）。 */
+  checkinEnabled?: boolean
   /** 默认凭据 ref（无账号池时的单凭据回退）。 */
   defaultCredentialRef: string
   /**
@@ -655,7 +677,65 @@ export const QODER_CN: QoderProduct = {
  * 新增同族产品（如将来的其它区域版本）只在此追加一项 + 一份配置，
  * **不要**复制 `src/qoder*.ts` 的任何实现文件。
  */
-export const ALL_QODER_PRODUCTS: readonly QoderProduct[] = [QODER, QODER_CN]
+/** 千问办公兜底模型目录（上游 `modelScene: 'qwork'`）。 */
+export const QWENWORK_FALLBACK_MODELS: readonly QoderFallbackModel[] = [
+  { id: 'flash', name: '标准', contextWindow: 131_072 },
+  { id: 'pro', name: '高级', contextWindow: 131_072 },
+  { id: 'qwen3.8-max-preview', name: 'Qwen3.8-Max', contextWindow: 131_072 },
+]
+
+/**
+ * 千问办公（阿里 QwenWork 个人版）。
+ *
+ * ## 为什么能和 Qoder 共用一套实现
+ *
+ * 它的 `clientId` 与 **Qoder 国际版完全相同**（`e883ade2-…`）—— 两者本来就是
+ * 同一套 OAuth 体系的两个前端。设备码端点（`/device/selectAccounts`、
+ * `/api/v1/deviceToken/poll`、`/api/v1/deviceToken/refresh`）也同形，
+ * 故协议实现一行都不用复制，差异全在本配置里。
+ *
+ * ## 与 Qoder 的关键差异（写错任一条都表现为「像非官方客户端」）
+ *
+ * | 维度 | Qoder | 千问办公 |
+ * |---|---|---|
+ * | 域名 | qoder.sh / qoder.com.cn | `gateway.qwenwork.cn`（三处同 host） |
+ * | cosy 版本 | 1.1.69 | **1.1.59** |
+ * | 昵称/用量 | `/api/v1/userinfo` | `/api/v1/adapter/user/account-context?include=user,plan,quota` |
+ * | 钱包分池 | 无 | `/api/v1/adapter/user/wallets`（日/月/长期） |
+ * | 签到/活动 | 有 | **没有**（`checkinEnabled: false`） |
+ * | 客户端指纹 | `qoder/<ver>` | `qoderwork/1.2.1` + 一组 `X-QwenWork-*`（见 `qwenworkClientHeaders`） |
+ *
+ * ⚠️ **没有 PAT/jobToken 交换**：device token 本身就是对话 token，这与本仓库
+ * Qoder 实现的实际行为一致（我们从没实现 jobToken 那一步），所以不需要开关。
+ */
+export const QWENWORK: QoderProduct = {
+  id: 'qwenwork',
+  displayName: '千问办公',
+  authBase: 'https://gateway.qwenwork.cn',
+  openApiBase: 'https://gateway.qwenwork.cn',
+  catalogBase: 'https://gateway.qwenwork.cn',
+  inferBase: 'https://gateway.qwenwork.cn',
+  encryptedInferBase: 'https://gateway.qwenwork.cn',
+  clientId: 'e883ade2-e6e3-4d6d-adf7-f92ceff5fdcb',
+  testClientId: 'e883ade2-e6e3-4d6d-adf7-f92ceff5fdcb',
+  // 桌面客户端身份（magpie `clientType: '6'`、`businessProduct: 'qoder_work'`）。
+  clientMetadata: {
+    client_type: '6',
+    business_product: 'qoder_work',
+    business_type: 'agent',
+    scene: 'assistant',
+  },
+  sashClientType: '6',
+  userAgentPrefix: 'qoderwork',
+  defaultCredentialRef: 'QWENWORK_ACCESS_TOKEN',
+  cosyVersion: '1.1.59',
+  userInfoPath: '/api/v1/adapter/user/account-context?include=user,plan,quota',
+  walletsPath: '/api/v1/adapter/user/wallets',
+  checkinEnabled: false,
+  fallbackModels: QWENWORK_FALLBACK_MODELS,
+}
+
+export const ALL_QODER_PRODUCTS: readonly QoderProduct[] = [QODER, QODER_CN, QWENWORK]
 
 /**
  * 按 provider id 取 Qoder 产品配置；未知 id 返回 undefined。

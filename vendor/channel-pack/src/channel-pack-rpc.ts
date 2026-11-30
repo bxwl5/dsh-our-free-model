@@ -89,7 +89,7 @@ import { ANTIGRAVITY, antigravityAccountLabel, antigravityCredentialExpiresAtMs,
 import type { AntigravityCredential } from './antigravity.js'
 import type { AntigravityAuth, StartedAntigravityLoginFlow } from './antigravity-auth.js'
 import { fetchGeminiCreditBalance } from './antigravity-credits.js'
-import { QODER, QODER_CN, type QoderProduct } from './qoder-product.js'
+import { QODER, QODER_CN, QWENWORK, type QoderProduct } from './qoder-product.js'
 import { TRAE } from './trae-product.js'
 import { CLINE } from './cline-product.js'
 import {
@@ -618,6 +618,15 @@ export function registerChannelPackRpc(
    */
   antigravity: AntigravityAuth,
   /**
+   * 千问办公（QwenWork 个人版）实例。
+   *
+   * ⚠️ 照本文件既有约定：**新 provider 一律追加在末尾**（`antigravity` 之后、
+   * `modelAdapters` 之前），既有调用点才不用逐个补占位。它与 Qoder 同族
+   * （同一套设备码协议、同一个 clientId），所以进入 `qoderFamily` 表，
+   * 与 `qoder` / `qoderCn` 共用全部按族分派的路径。
+   */
+  qwenwork: QoderAuth,
+  /**
    * provider → 适配器实例（可选）。
    *
    * 用于「显示列表」拿到**不受用户黑名单影响**的全量目录（`listAllModels`），
@@ -630,7 +639,7 @@ export function registerChannelPackRpc(
   ctx.inject(['connection'], (connectionCtx) => {
     registerChannelPackEndpoints(
       connectionCtx as Context, pool, codearts, buddy, workbuddy,
-      qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, antigravity, modelAdapters, config,
+      qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, antigravity, qwenwork, modelAdapters, config,
     )
   })
 }
@@ -748,6 +757,7 @@ function registerChannelPackEndpoints(
   minimax: MinimaxAuth,
   zcode: ZcodeAuth,
   antigravity: AntigravityAuth,
+  qwenwork: QoderAuth,
   modelAdapters?: Readonly<Record<string, ModelCatalogSource>>,
   config: ChannelPackRpcConfig = {},
 ): void {
@@ -775,6 +785,7 @@ function registerChannelPackEndpoints(
   const qoderFamily: readonly QoderFamilyMember[] = [
     { product: QODER, auth: qoder },
     { product: QODER_CN, auth: qoderCn },
+    { product: QWENWORK, auth: qwenwork },
   ]
   /** 该 provider 是否属于 Qoder 同族（国际版或中国版）。 */
   const isQoderFamily = (provider: string): boolean =>

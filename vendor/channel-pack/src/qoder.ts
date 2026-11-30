@@ -357,7 +357,13 @@ export async function fetchQoderUserNickname(
   fetcher: typeof fetch = fetch,
 ): Promise<string | undefined> {
   try {
-    const response = await fetcher(`${product.openApiBase}${QODER_USERINFO_PATH}`, {
+    /**
+     * 路径与解析都按产品走：
+     * - Qoder 两站：`/api/v1/userinfo` → 顶层 `name`；
+     * - 千问办公：`/api/v1/adapter/user/account-context?include=…` →
+     *   昵称在 `data.user` 里（外层偶尔直接是 `{user:…}`，两种都兼容）。
+     */
+    const response = await fetcher(`${product.openApiBase}${product.userInfoPath ?? QODER_USERINFO_PATH}`, {
       method: 'GET',
       headers: {
         Accept: 'application/json',
@@ -367,7 +373,11 @@ export async function fetchQoderUserNickname(
     if (!response.ok) return undefined
     const body = await response.json()
     if (typeof body !== 'object' || body === null) return undefined
-    const name = (body as Record<string, unknown>).name
+    const record = body as Record<string, unknown>
+    const user = (record.data !== null && typeof record.data === 'object'
+      ? (record.data as Record<string, unknown>).user
+      : record.user) as Record<string, unknown> | undefined
+    const name = (user ?? record).name
     if (typeof name !== 'string') return undefined
     const trimmed = name.trim()
     return trimmed.length > 0 ? trimmed : undefined
