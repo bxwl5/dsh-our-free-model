@@ -185,8 +185,13 @@ function WorkbuddyTasks({ summary }) {
   }
   const run = async () => {
     setBusy('run'); setMessage('')
-    try { await rpc('workbuddy.tasks.run', {}); await load() }
-    catch (error) { setMessage(error?.message ?? String(error)) } finally { setBusy('') }
+    try {
+      const value = await rpc('workbuddy.tasks.run', {})
+      await load()
+      // 空跑必须说人话：没有启用账号是最常见情况，静默会让人以为按钮坏了
+      if (value?.note) setMessage(value.note)
+      else setMessage('本轮已执行。')
+    } catch (error) { setMessage(error?.message ?? String(error)) } finally { setBusy('') }
   }
   const setFrozen = async (accountId, frozen) => {
     setBusy(accountId)

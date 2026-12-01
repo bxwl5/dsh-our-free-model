@@ -444,6 +444,40 @@ export async function runWorkbuddyTravel(
   return { ok: true, action: 'skip', message: `旅行状态未知（${state || '空'}），本轮跳过`, credit: 0, restricted: false }
 }
 
+// ── 排程判定（纯函数，单测可直接注入时间）────────────────────────────────
+
+/** 北京时间的日期与小时（UTC+8，算术换算，与本项目其它日界口径一致）。 */
+export function beijingClock(nowMs: number): { day: string; hour: number } {
+  const shifted = new Date(nowMs + 8 * 3600 * 1000)
+  const day = `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, '0')}-${String(shifted.getUTCDate()).padStart(2, '0')}`
+  return { day, hour: shifted.getUTCHours() }
+}
+
+/**
+ * 该时刻应当自动执行哪些腿。
+ *
+ * 规则（缺一不可）：
+ * 1. 排程开关打开；
+ * 2. 该腿**已实现**（未实现的腿不能被排程偷偷跑起来）；
+ * 3. 该腿的 `hours` 为空（不限）或包含当前北京小时。
+ *
+ * 抽成纯函数是为了让「小时窗口」这类边界能被测试钉住 —— 用真定时器测的话
+ * 只能等一分钟，实际没人会等。
+ */
+export function pickScheduledLegs(
+  settings: { scheduler: boolean; legs: readonly string[]; hours: Record<string, readonly number[]> },
+  nowMs: number,
+  implemented: readonly string[] = ['streak', 'travel'],
+): WorkbuddyTaskLeg[] {
+  if (settings.scheduler !== true) return []
+  const { hour } = beijingClock(nowMs)
+  return settings.legs.filter((leg): leg is WorkbuddyTaskLeg => {
+    if (!implemented.includes(leg)) return false
+    const window = settings.hours[leg] ?? []
+    return window.length === 0 || window.includes(hour)
+  })
+}
+
 // ── 编排 ────────────────────────────────────────────────────────────────
 
 export interface WorkbuddyRunOptions {

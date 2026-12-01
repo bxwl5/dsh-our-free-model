@@ -70,7 +70,7 @@ import {
   normalizeWorkbuddyTasksState,
   saveWorkbuddyTasksState,
 } from './workbuddy-tasks-store.js'
-import { runWorkbuddyTasks, type WorkbuddyAccountHandle } from './workbuddy-tasks.js'
+import { beijingClock, pickScheduledLegs, runWorkbuddyTasks, type WorkbuddyAccountHandle } from './workbuddy-tasks.js'
 import type { LoomyAuth } from './loomy-auth.js'
 import type { LoomyCredential } from './loomy.js'
 import { RACCOON } from './raccoon-product.js'
@@ -793,6 +793,70 @@ function registerChannelPackEndpoints(
   }
   /** `workbuddy.tasks.run` 的互斥标志：自动化有真实副作用，不许并发跑两轮。 */
   let workbuddyTasksRunning = false
+
+  /**
+   * 取「可执行」的 WorkBuddy 账号（启用 + 凭据可解析）。
+   *
+   * ⚠️ 停用账号**不参与**自动化：那是用户的显式意图，自动化不能绕过。
+   * 凭据损坏的账号单独跳过，不影响其它账号（与账号池的选择口径一致）。
+   */
+  const collectWorkbuddyAccounts = async (wanted?: ReadonlySet<string>): Promise<WorkbuddyAccountHandle[]> => {
+    const handles: WorkbuddyAccountHandle[] = []
+    for (const entry of pool.listAccountsByProvider('workbuddy')) {
+      if (entry.enabled === false) continue
+      if (wanted !== undefined && !wanted.has(entry.id)) continue
+      const resolved = await ctx.credentials.resolve(credentialRef(entry.credentialRef))
+      if (!resolved) continue
+      try {
+        handles.push({
+          id: entry.id,
+          nickname: entry.nickname ?? entry.id,
+          credential: JSON.parse(resolved.value) as never,
+        })
+      } catch { /* 凭据损坏：跳过该账号 */ }
+    }
+    return handles
+  }
+
+  /**
+   * WorkBuddy 任务排程器。
+   *
+   * 为什么是「每分钟轮询 + 小时窗口」而不是 setTimeout 到下一个整点：宿主可能被
+   * 挂起/休眠、系统时钟也可能被改，一次性长定时器会漂；每分钟对一次当前北京小时，
+   * 错过的下一次自然补上，且用 `lastKey` 保证**同一小时只跑一轮**。
+   *
+   * ⚠️ 默认关闭（`scheduler: false`）：自动化的副作用是真实的上游调用，
+   * 必须用户显式打开。
+   */
+  const workbuddyScheduleState = { lastKey: '' }
+  ctx.effect(() => {
+    const tick = async (): Promise<void> => {
+      try {
+        const home = resolveChannelPackHome(ctx)
+        if (home === undefined) return
+        const state = loadWorkbuddyTasksState(home)
+        const now = Date.now()
+        const legs = pickScheduledLegs(state.settings, now)
+        if (legs.length === 0) return
+        const clock = beijingClock(now)
+        const key = `${clock.day}#${clock.hour}#${legs.join(',')}`
+        if (workbuddyScheduleState.lastKey === key) return
+        if (workbuddyTasksRunning) return
+        workbuddyScheduleState.lastKey = key
+        ctx.logger.info(`[channel-pack] WorkBuddy 任务排程触发：${legs.join(',')}（${clock.day} ${clock.hour} 时）`)
+        await runWorkbuddyTasks({
+          fetcher: directFetch, home, state,
+          accounts: await collectWorkbuddyAccounts(),
+          legs,
+          log: (line) => ctx.logger.info(`[channel-pack] ${line}`),
+        })
+      } catch (error) {
+        ctx.logger.warn(`[channel-pack] WorkBuddy 任务排程失败: ${String(error)}`)
+      }
+    }
+    const timer = setInterval(() => { void tick() }, 60_000)
+    return () => clearInterval(timer)
+  })
 
   const qoderFamily: readonly QoderFamilyMember[] = [
     { product: QODER, auth: qoder },
@@ -2374,18 +2438,7 @@ function registerChannelPackEndpoints(
         const legs = Array.isArray(req.legs) && req.legs.length > 0
           ? (req.legs as unknown[]).map(String).filter((leg): leg is never => true) as never
           : undefined
-        const handles: WorkbuddyAccountHandle[] = []
-        for (const entry of pool.listAccountsByProvider('workbuddy')) {
-          if (entry.enabled === false) continue
-          if (wanted !== undefined && !wanted.has(entry.id)) continue
-          const resolved = await ctx.credentials.resolve(credentialRef(entry.credentialRef))
-          if (!resolved) continue
-          try {
-            handles.push({ id: entry.id, nickname: entry.nickname ?? entry.id, credential: JSON.parse(resolved.value) as never })
-          } catch {
-            // 凭据损坏：跳过该账号，不影响其它账号（与账号池的选择逻辑同口径）
-          }
-        }
+        const handles = await collectWorkbuddyAccounts(wanted)
         workbuddyTasksRunning = true
         try {
           const summaries = await runWorkbuddyTasks({
@@ -2393,10 +2446,27 @@ function registerChannelPackEndpoints(
             ...(legs === undefined ? {} : { legs }),
             log: (line) => ctx.logger.info(`[channel-pack] ${line}`),
           })
-          return { ok: true, value: { summaries, settings: state.settings } }
+          // 空跑要说人话：没有可执行账号是**最常见**的情况（账号被停用/全部冻结），
+          // 静默返回空会让用户以为按钮坏了（用户实测「没有执行记录」）。
+          const note = summaries.length === 0
+            ? '没有可执行的 WorkBuddy 账号（未启用或全部已冻结）'
+            : summaries.every((row) => row.legs.length === 0)
+              ? '账号都在冻结中，本轮未执行'
+              : ''
+          return { ok: true, value: { summaries, settings: state.settings, note } }
         } finally {
           workbuddyTasksRunning = false
         }
+      }
+
+      /** WorkBuddy 任务的宿主排程：每分钟检查一次，按北京小时窗口触发。 */
+      case 'workbuddy.tasks.__schedulerProbe': {
+        // 仅供测试/排障：不触发任何上游，只回答「此刻会不会自动跑、跑哪些腿」。
+        const home = resolveChannelPackHome(ctx)
+        if (home === undefined) return { ok: false, error: { code: 'internal', message: '定位不到插件数据目录' } }
+        const state = loadWorkbuddyTasksState(home)
+        const now = Date.now()
+        return { ok: true, value: { legs: pickScheduledLegs(state.settings, now), clock: beijingClock(now) } }
       }
 
       case 'workbuddy.tasks.setFrozen': {

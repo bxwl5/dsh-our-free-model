@@ -265,6 +265,61 @@ try {
     }
   })
 
+  await check('排程判定：关着不跑；小时窗口为空=不限；不在窗口内不跑；未实现的腿不跑', () => {
+    const at = Date.UTC(2026, 11, 1, 1, 30) // 北京 09:30
+    const base = { scheduler: true, legs: ['streak', 'travel'], hours: { streak: [], travel: [] } }
+    assert.deepEqual(engine.pickScheduledLegs(base, at), ['streak', 'travel'])
+    assert.deepEqual(engine.pickScheduledLegs({ ...base, scheduler: false }, at), [])
+    assert.deepEqual(
+      engine.pickScheduledLegs({ ...base, hours: { streak: [9], travel: [10] } }, at),
+      ['streak'], '只有 9 点窗口的腿该跑',
+    )
+    assert.deepEqual(
+      engine.pickScheduledLegs({ ...base, legs: ['streak', 'growth'] }, at),
+      ['streak'], '未实现的 growth 不能被排程跑起来',
+    )
+    assert.equal(engine.beijingClock(at).hour, 9)
+  })
+
+  await check('空跑提示：没有可执行账号时给出人话 note', async () => {
+    const { apply } = await import('../vendor/channel-pack/src/index.ts')
+    const home = path.join(scratch, 'host-empty')
+    fs.mkdirSync(path.join(home, 'channel-pack'), { recursive: true })
+    fs.writeFileSync(path.join(home, 'channel-pack/auto-checkin.json'), JSON.stringify({ enabled: false }))
+    const routes = [], services = {
+      profileContext: { home },
+      credentials: { resolve: async () => undefined, describe: async () => undefined, set: async () => {}, unset: async () => {} },
+      llm: { registerAdapter() {}, listProviders: () => [], listModels: () => [] },
+      connection: { fetch: { register: route => routes.push(route) } },
+    }
+    const disposers = []
+    const ctx = {
+      ...services, logger: { info() {}, warn() {}, error() {} },
+      get: n => services[n], provide(n, v) { services[n] = v; this[n] = v },
+      effect(cb) { const cleanup = cb(); if (typeof cleanup === 'function') disposers.push(cleanup) },
+      inject(ns, cb) { if (ns.every(n => services[n] !== undefined)) cb(this) }, emit() {},
+    }
+    try {
+      apply(ctx, { disableOpencode: true })
+      await new Promise(r => setImmediate(r))
+      const route = routes.find(row => row.path === '/api/channel-pack')
+      const call = async (method, payload) => {
+        const res = await route.fetch(new Request('http://localhost/api/channel-pack', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ type: 'client-request', rpcId: 'e', method: 'channel-pack', payload: { method, payload } }),
+        }))
+        return (await res.json()).result
+      }
+      const run = await call('workbuddy.tasks.run', {})
+      assert.equal(run.ok, true, JSON.stringify(run))
+      assert.deepEqual(run.value.summaries, [])
+      assert.match(run.value.note, /没有可执行的 WorkBuddy 账号/)
+      const probe = await call('workbuddy.tasks.__schedulerProbe', {})
+      assert.equal(probe.ok, true)
+      assert.ok(Array.isArray(probe.value.legs))
+    } finally { for (const cleanup of disposers.reverse()) cleanup() }
+  })
+
   console.log('workbuddy-tasks: ' + checks + ' checks passed (store/风控分类/两腿行为/RPC，零出网)')
 } finally {
   globalThis.fetch = savedFetch
