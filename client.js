@@ -1534,12 +1534,23 @@ window.__ModuleLoader__.load({
  * 中间留白。DOM 里信息在前、按钮在后，所以用 order 调换视觉顺序而不是重排节点
  *（重排会让「余额 → 站别切换」这类依附关系失去上下文）。
  */
-.ofm_chanrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+/*
+ * 一行布局（用户 2026-12-01 定稿）：按钮靠最左、账号/模型/余额靠最右，中间留白。
+ *
+ * ⚠️ 关键约束：ofm_chanmeta 内部**绝不能折行** —— 它包含「账号 / 模型 / 余额 /
+ * zcode 站别切换」四段，一旦允许 wrap，窄屏下末尾的 cn、z.ai 会自己掉到上一行
+ * 单独占一行（用户截图实测）。所以 meta 用 nowrap，空间不足时由它自己收缩
+ * （min-width:0 + 文字省略），而不是把子元素挤到别处。
+ */
+.ofm_chanrow{display:flex;align-items:center;gap:10px;flex-wrap:nowrap}
 .ofm_chanrow .ofm_chanacts{order:1;flex:0 0 auto;margin-left:0}
-.ofm_chanrow .ofm_chanmeta{order:2;flex:0 0 auto;margin-left:auto;min-width:0}
+.ofm_chanrow .ofm_chanmeta{order:2;flex:0 1 auto;margin-left:auto;min-width:0;flex-wrap:nowrap}
 .ofm_chanacts{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:5px;align-items:center}
-/* 账号/模型信息靠右对齐（最右侧贴边），内部仍是一次排开。 */
+/* 账号/模型信息靠右对齐（最右侧贴边），内部一次排开。 */
 .ofm_chanrow .ofm_chanmeta{justify-content:flex-end}
+/* 余额与站别切换这段不允许被压缩，否则「剩余 Token 0 [cn z.ai]」会被挤断。 */
+.ofm_chanrow .ofm_chanmeta > span{flex:0 0 auto;white-space:nowrap}
+.ofm_chanrow .ofm_chanmeta > .ofm_seg{flex:0 0 auto}
 /**
  * 渠道卡片操作按钮（用户 2026-10-27：太丑、样式不统一、太大把「账号/模型」挤走）。
  *
