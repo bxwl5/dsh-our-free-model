@@ -241,23 +241,23 @@ try {
         return (await response.json()).result
       }
       const before = upstreamCalls
-      const status = await call('workbuddy.tasks.status', {})
+      const status = await call('buddy.tasks.status', {})
       assert.equal(status.ok, true, JSON.stringify(status))
       assert.equal(status.value.settings.scheduler, false)
       assert.equal(upstreamCalls, before, 'status 不允许触发上游请求')
 
-      await call('workbuddy.tasks.save', { settings: { legs: ['streak'], gapMs: 10 } })
-      const after = await call('workbuddy.tasks.status', {})
+      await call('buddy.tasks.save', { settings: { legs: ['streak'], gapMs: 10 } })
+      const after = await call('buddy.tasks.status', {})
       assert.deepEqual(after.value.settings.legs, ['streak'])
       assert.equal(after.value.settings.gapMs, 1000, 'gapMs 必须被钳到下限')
 
-      const bad = await call('workbuddy.tasks.save', { settings: { legs: ['nope'] } })
+      const bad = await call('buddy.tasks.save', { settings: { legs: ['nope'] } })
       assert.equal(bad.ok, false)
       assert.equal(bad.error.code, 'bad-request')
 
-      const frozen = await call('workbuddy.tasks.setFrozen', { accountId: 'workbuddy-x', frozen: true })
+      const frozen = await call('buddy.tasks.setFrozen', { accountId: 'workbuddy-x', frozen: true })
       assert.equal(frozen.ok, true)
-      const logs = await call('workbuddy.tasks.logs', { limit: 10 })
+      const logs = await call('buddy.tasks.logs', { limit: 10 })
       assert.equal(logs.ok, true)
       assert.ok(Array.isArray(logs.value.logs))
     } finally {
@@ -317,11 +317,11 @@ try {
         }))
         return (await res.json()).result
       }
-      const run = await call('workbuddy.tasks.run', {})
+      const run = await call('buddy.tasks.run', {})
       assert.equal(run.ok, true, JSON.stringify(run))
       assert.deepEqual(run.value.summaries, [])
       assert.match(run.value.note, /没有可执行的 WorkBuddy 账号/)
-      const probe = await call('workbuddy.tasks.__schedulerProbe', {})
+      const probe = await call('buddy.tasks.__schedulerProbe', {})
       assert.equal(probe.ok, true)
       assert.ok(Array.isArray(probe.value.legs))
     } finally { for (const cleanup of disposers.reverse()) cleanup() }

@@ -167,7 +167,7 @@ function WorkbuddyTasks({ summary }) {
   const [logs, setLogs] = React.useState([])
   const load = React.useCallback(async () => {
     try {
-      const value = await rpc('workbuddy.tasks.status')
+      const value = await rpc('buddy.tasks.status')
       setState(value)
       setLogs(value?.logs ?? [])
       setMessage('')
@@ -180,13 +180,13 @@ function WorkbuddyTasks({ summary }) {
   const legs = state?.legs ?? []
   const save = async patch => {
     setBusy('save'); setMessage('')
-    try { await rpc('workbuddy.tasks.save', { settings: { ...settings, ...patch } }); await load(); if (summary?.reload) summary.reload() }
+    try { await rpc('buddy.tasks.save', { settings: { ...settings, ...patch } }); await load(); if (summary?.reload) summary.reload() }
     catch (error) { setMessage(error?.message ?? String(error)) } finally { setBusy('') }
   }
   const run = async () => {
     setBusy('run'); setMessage('')
     try {
-      const value = await rpc('workbuddy.tasks.run', {})
+      const value = await rpc('buddy.tasks.run', {})
       await load()
       // 空跑必须说人话：没有启用账号是最常见情况，静默会让人以为按钮坏了
       if (value?.note) setMessage(value.note)
@@ -195,13 +195,13 @@ function WorkbuddyTasks({ summary }) {
   }
   const setFrozen = async (accountId, frozen) => {
     setBusy(accountId)
-    try { await rpc('workbuddy.tasks.setFrozen', { accountId, frozen }); await load() }
+    try { await rpc('buddy.tasks.setFrozen', { accountId, frozen }); await load() }
     catch (error) { setMessage(error?.message ?? String(error)) } finally { setBusy('') }
   }
-  if (state === undefined) return h('section', { className: 'ofm_hero' }, h('h3', null, 'WorkBuddy 任务'), h('p', { className: 'ofm_note' }, message || '读取中…'))
-  return h('section', { className: 'ofm_hero', 'aria-label': 'WorkBuddy 任务' },
-    h('h3', null, 'WorkBuddy 任务'),
-    h('p', { className: 'ofm_note' }, '连签与猫猫旅行自动化：默认不排程，命中风控立即冻结该账号。'),
+  if (state === undefined) return h('section', { className: 'ofm_hero' }, h('h3', null, 'Buddy 任务'), h('p', { className: 'ofm_note' }, message || '读取中…'))
+  return h('section', { className: 'ofm_hero', 'aria-label': 'Buddy 任务' },
+    h('h3', null, 'Buddy 任务'),
+    h('p', { className: 'ofm_note' }, '连签与猫猫旅行自动化（用 WorkBuddy 国内版 buddy 账号）：默认不排程，命中风控立即冻结该账号。'),
     h('div', { className: 'ofm_row' },
       h('label', null, h('input', { type: 'checkbox', checked: settings.scheduler === true, disabled: busy !== '', onChange: () => { void save({ scheduler: settings.scheduler !== true }) } }), ' 开启排程'),
       h('span', { className: 'ofm_note' }, `调用间隔 ${settings.gapMs ?? '-'} ms（硬下限 ${state.minGapMs ?? 1000}）`)),
@@ -220,7 +220,7 @@ function WorkbuddyTasks({ summary }) {
       h('button', { className: 'ofm_btn', disabled: busy !== '', onClick: () => { void load() } }, '刷新状态')),
     message ? h('p', { className: 'ofm_note' }, message) : null,
     accounts.length === 0
-      ? h('p', { className: 'ofm_note' }, '还没有 WorkBuddy 国内版账号，先在「登录与账号池」里登录。')
+      ? h('p', { className: 'ofm_note' }, '还没有 WorkBuddy 国内版（buddy）账号，先在「登录与账号池」里登录。')
       : h('div', { className: 'ofm_row' }, accounts.map(account => h('div', { key: account.id, className: 'ofm_card' },
         h('strong', null, account.nickname || account.id),
         h('span', { className: 'ofm_note' }, account.frozen === true ? ` 已冻结：${account.frozenReason || '风控'}` : ' 可用'),
@@ -242,7 +242,7 @@ function ChannelConsole({ summary }) {
       h('div', null, h('div', { className: 'heading-eyebrow' }, 'WORKSPACE / CHANNELS'),
         h('h1', null, '免费账号渠道'), h('p', null, '连接你的账号，把各家的免费额度汇集到一个 API。'))),
     h('div', { className: 'ofm_seg', role: 'tablist', 'aria-label': '渠道管理页面' },
-      [['accounts', '登录与账号池'], ['tasks', 'WorkBuddy 任务'], ['ledger', '渠道用量'], ['logs', '请求日志'], ['tools', '供应商与备份']].map(([id, name]) =>
+      [['accounts', '登录与账号池'], ['tasks', 'Buddy 任务'], ['ledger', '渠道用量'], ['logs', '请求日志'], ['tools', '供应商与备份']].map(([id, name]) =>
         h('button', { key: id, role: 'tab', 'aria-selected': page === id, onClick: () => setPage(id) }, name))),
     page === 'accounts' ? h(ChannelBrowser, { rpc, summary })
       : page === 'tasks' ? h(WorkbuddyTasks, { summary })

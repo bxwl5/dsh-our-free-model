@@ -2390,7 +2390,16 @@ function registerChannelPackEndpoints(
        * 一切真实动作必须显式走 `run`。自动化有真实副作用，不能因为「打开了页面」
        * 就给上游发请求。
        */
-      case 'workbuddy.tasks.status': {
+      // ⚠️ 旧方法名兼容：改名前的页面（缓存/旧构建）仍会发 workbuddy.tasks.*，
+      // 直接落到 default 会报「未知方法」，看起来像功能被删了。这里在 case 之前
+      // 统一归一，旧名等价于新名。
+      case 'workbuddy.tasks.status':
+      case 'workbuddy.tasks.save':
+      case 'workbuddy.tasks.run':
+      case 'workbuddy.tasks.setFrozen':
+      case 'workbuddy.tasks.logs':
+      case 'workbuddy.tasks.__schedulerProbe':
+      case 'buddy.tasks.status': {
         const home = resolveChannelPackHome(ctx)
         if (home === undefined) return { ok: false, error: { code: 'internal', message: '定位不到插件数据目录' } }
         const state = loadWorkbuddyTasksState(home)
@@ -2413,7 +2422,7 @@ function registerChannelPackEndpoints(
         }
       }
 
-      case 'workbuddy.tasks.save': {
+      case 'buddy.tasks.save': {
         const home = resolveChannelPackHome(ctx)
         if (home === undefined) return { ok: false, error: { code: 'internal', message: '定位不到插件数据目录' } }
         const req = (payload ?? {}) as Record<string, unknown>
@@ -2435,7 +2444,7 @@ function registerChannelPackEndpoints(
         return { ok: true, value: { settings: next.settings } }
       }
 
-      case 'workbuddy.tasks.run': {
+      case 'buddy.tasks.run': {
         const home = resolveChannelPackHome(ctx)
         if (home === undefined) return { ok: false, error: { code: 'internal', message: '定位不到插件数据目录' } }
         if (workbuddyTasksRunning) {
@@ -2471,7 +2480,7 @@ function registerChannelPackEndpoints(
       }
 
       /** WorkBuddy 任务的宿主排程：每分钟检查一次，按北京小时窗口触发。 */
-      case 'workbuddy.tasks.__schedulerProbe': {
+      case 'buddy.tasks.__schedulerProbe': {
         // 仅供测试/排障：不触发任何上游，只回答「此刻会不会自动跑、跑哪些腿」。
         const home = resolveChannelPackHome(ctx)
         if (home === undefined) return { ok: false, error: { code: 'internal', message: '定位不到插件数据目录' } }
@@ -2480,7 +2489,7 @@ function registerChannelPackEndpoints(
         return { ok: true, value: { legs: pickScheduledLegs(state.settings, now), clock: beijingClock(now) } }
       }
 
-      case 'workbuddy.tasks.setFrozen': {
+      case 'buddy.tasks.setFrozen': {
         const home = resolveChannelPackHome(ctx)
         if (home === undefined) return { ok: false, error: { code: 'internal', message: '定位不到插件数据目录' } }
         const req = (payload ?? {}) as Record<string, unknown>
@@ -2497,7 +2506,7 @@ function registerChannelPackEndpoints(
         return { ok: true, value: { accountId, frozen: entry.frozen } }
       }
 
-      case 'workbuddy.tasks.logs': {
+      case 'buddy.tasks.logs': {
         const home = resolveChannelPackHome(ctx)
         if (home === undefined) return { ok: false, error: { code: 'internal', message: '定位不到插件数据目录' } }
         const req = (payload ?? {}) as Record<string, unknown>

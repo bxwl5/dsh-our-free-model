@@ -199,9 +199,9 @@ window.__ModuleLoader__.load({
         'reload.failed': '热重载失败：{reason}',
         'nav.tab.free': '免费模型',
         'nav.tab.channels': '渠道接入',
-        'nav.tab.tasks': 'WorkBuddy 任务',
-        'tasks.title': 'WorkBuddy 任务',
-        'tasks.sub': '连签与猫猫旅行自动化：复用已登录的 WorkBuddy 国内版账号，默认不排程、命中风控立即冻结。',
+        'nav.tab.tasks': 'Buddy 任务',
+        'tasks.title': 'Buddy 任务',
+        'tasks.sub': '连签与猫猫旅行自动化：复用已登录的 WorkBuddy 国内版（buddy）账号，默认不排程、命中风控立即冻结。',
         'tasks.settings': '设置',
         'tasks.settingsHint': '自动化有真实副作用（会打上游接口），所以默认关闭；开了也只在允许的小时内跑。',
         'tasks.scheduler': '开启排程',
@@ -225,8 +225,8 @@ window.__ModuleLoader__.load({
         'tasks.running': '执行中…',
         'tasks.runHint': '按已勾选的任务腿串行执行；命中风控会立刻冻结该账号并停止后续腿。',
         'tasks.accounts': '账号',
-        'tasks.accountsHint': '只显示 WorkBuddy 国内版（workbuddy）账号；冻结后需要手动解冻。',
-        'tasks.noAccounts': '还没有 WorkBuddy 国内版账号，先去「渠道」页登录。',
+        'tasks.accountsHint': '只显示 WorkBuddy 国内版（buddy）账号；冻结后需要手动解冻。',
+        'tasks.noAccounts': '还没有 WorkBuddy 国内版（buddy）账号，先去「渠道」页登录。',
         'tasks.frozen': '已冻结',
         'tasks.ready': '可用',
         'tasks.unfreeze': '解冻',
@@ -811,8 +811,8 @@ window.__ModuleLoader__.load({
         'reload.failed': 'Hot reload failed: {reason}',
         'nav.tab.free': 'Free models',
         'nav.tab.channels': 'Channels',
-        'nav.tab.tasks': 'WorkBuddy tasks',
-        'tasks.title': 'WorkBuddy tasks',
+        'nav.tab.tasks': 'Buddy tasks',
+        'tasks.title': 'Buddy tasks',
         'tasks.sub': 'Streak and cat-travel automation on top of your signed-in WorkBuddy (CN) accounts. Off by default; freezes an account the moment upstream rate-limits it.',
         'tasks.settings': 'Settings',
         'tasks.settingsHint': 'These tasks really call upstream, so scheduling is off until you turn it on.',
@@ -4680,7 +4680,7 @@ window.__ModuleLoader__.load({
       const load = useCallback(async () => {
         if (!available) return
         try {
-          const value = await rpc('workbuddy.tasks.status', {}, RPC_TIMEOUT.probe)
+          const value = await rpc('buddy.tasks.status', {}, RPC_TIMEOUT.probe)
           setState(value)
           setHoursText(prev => prev !== '' ? prev : (value?.settings?.legs ?? [])
             .map(leg => (value?.settings?.hours?.[leg] ?? []).join(','))
@@ -4717,7 +4717,7 @@ window.__ModuleLoader__.load({
           const hours = {}
           const parsed = hoursText.split(/[,\s]+/).map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 23)
           for (const leg of patch?.legs ?? settings.legs ?? []) hours[leg] = parsed
-          await rpc('workbuddy.tasks.save', { settings: { ...settings, ...patch, hours: { ...settings.hours, ...hours } } }, RPC_TIMEOUT.write)
+          await rpc('buddy.tasks.save', { settings: { ...settings, ...patch, hours: { ...settings.hours, ...hours } } }, RPC_TIMEOUT.write)
           await load()
         } catch (err) { setError(String(err?.message ?? err)) } finally { setBusy('') }
       }
@@ -4729,7 +4729,7 @@ window.__ModuleLoader__.load({
       const run = async () => {
         setBusy('run'); setError('')
         try {
-          const value = await rpc('workbuddy.tasks.run', {}, RPC_TIMEOUT.heavy)
+          const value = await rpc('buddy.tasks.run', {}, RPC_TIMEOUT.heavy)
           setState(prev => prev === undefined ? prev : { ...prev, logs: [...(prev.logs ?? []), ...(value?.summaries ?? []).flatMap(summary =>
             summary.legs.map(leg => ({ at: Date.now(), accountId: summary.accountId, leg: leg.leg, ok: leg.ok, message: leg.message })))].slice(-50) })
           await load()
@@ -4737,7 +4737,7 @@ window.__ModuleLoader__.load({
       }
       const setFrozen = async (accountId, frozen) => {
         setBusy(accountId)
-        try { await rpc('workbuddy.tasks.setFrozen', { accountId, frozen }, RPC_TIMEOUT.write); await load() }
+        try { await rpc('buddy.tasks.setFrozen', { accountId, frozen }, RPC_TIMEOUT.write); await load() }
         catch (err) { setError(String(err?.message ?? err)) } finally { setBusy('') }
       }
 
@@ -4762,6 +4762,27 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => { void load() } }, t('dash.refresh'))),
 
         error !== '' ? h('div', { className: 'ofm_callout ofm_error' }, h('div', null, error)) : null,
+
+        // ── 常驻控制区（不放进折叠卡）──
+        // 之前「立即执行」只在「设置」那张 Section 里，一旦该区块渲染异常/被折叠，
+        // 页面上就只剩执行日志，看起来像「没有手动执行」（用户实测）。控制项必须
+        // 永远可见，所以放页面顶层。
+        h('div', { className: 'ofm_panel' },
+          h('div', { className: 'ofm_row' },
+            h('button', {
+              type: 'button', className: 'ofm_btn primary',
+              disabled: busy !== '' || state === undefined,
+              onClick: () => { void run() },
+            }, busy === 'run' ? t('tasks.running') : t('tasks.run')),
+            h('label', { className: 'ofm_row', style: { gap: 6, alignItems: 'center', marginLeft: 12 } },
+              h('input', {
+                type: 'checkbox', checked: settings.scheduler === true, disabled: busy !== '' || state === undefined,
+                onChange: () => { void save({ scheduler: settings.scheduler !== true }) },
+              }),
+              h('span', null, t('tasks.scheduler'))),
+            h('span', { className: 'ofm_note' },
+              settings.scheduler === true ? t('tasks.schedulerOn') : t('tasks.schedulerOff'))),
+          state === undefined ? h('p', { className: 'ofm_note' }, error || '读取中…') : null),
 
         h(Section, { title: t('tasks.settings'), hint: t('tasks.settingsHint') },
           h('div', { className: 'ofm_panel' },

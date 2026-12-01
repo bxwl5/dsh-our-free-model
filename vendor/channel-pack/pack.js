@@ -67618,7 +67618,16 @@ function registerChannelPackEndpoints(ctx, pool, codearts, buddy, workbuddy, qod
        * 一切真实动作必须显式走 `run`。自动化有真实副作用，不能因为「打开了页面」
        * 就给上游发请求。
        */
-      case "workbuddy.tasks.status": {
+      // ⚠️ 旧方法名兼容：改名前的页面（缓存/旧构建）仍会发 workbuddy.tasks.*，
+      // 直接落到 default 会报「未知方法」，看起来像功能被删了。这里在 case 之前
+      // 统一归一，旧名等价于新名。
+      case "workbuddy.tasks.status":
+      case "workbuddy.tasks.save":
+      case "workbuddy.tasks.run":
+      case "workbuddy.tasks.setFrozen":
+      case "workbuddy.tasks.logs":
+      case "workbuddy.tasks.__schedulerProbe":
+      case "buddy.tasks.status": {
         const home = resolveChannelPackHome(ctx);
         if (home === void 0) return { ok: false, error: { code: "internal", message: "\u5B9A\u4F4D\u4E0D\u5230\u63D2\u4EF6\u6570\u636E\u76EE\u5F55" } };
         const state = loadWorkbuddyTasksState(home);
@@ -67640,7 +67649,7 @@ function registerChannelPackEndpoints(ctx, pool, codearts, buddy, workbuddy, qod
           }
         };
       }
-      case "workbuddy.tasks.save": {
+      case "buddy.tasks.save": {
         const home = resolveChannelPackHome(ctx);
         if (home === void 0) return { ok: false, error: { code: "internal", message: "\u5B9A\u4F4D\u4E0D\u5230\u63D2\u4EF6\u6570\u636E\u76EE\u5F55" } };
         const req = payload ?? {};
@@ -67656,7 +67665,7 @@ function registerChannelPackEndpoints(ctx, pool, codearts, buddy, workbuddy, qod
         saveWorkbuddyTasksState(home, next);
         return { ok: true, value: { settings: next.settings } };
       }
-      case "workbuddy.tasks.run": {
+      case "buddy.tasks.run": {
         const home = resolveChannelPackHome(ctx);
         if (home === void 0) return { ok: false, error: { code: "internal", message: "\u5B9A\u4F4D\u4E0D\u5230\u63D2\u4EF6\u6570\u636E\u76EE\u5F55" } };
         if (workbuddyTasksRunning) {
@@ -67684,14 +67693,14 @@ function registerChannelPackEndpoints(ctx, pool, codearts, buddy, workbuddy, qod
         }
       }
       /** WorkBuddy 任务的宿主排程：每分钟检查一次，按北京小时窗口触发。 */
-      case "workbuddy.tasks.__schedulerProbe": {
+      case "buddy.tasks.__schedulerProbe": {
         const home = resolveChannelPackHome(ctx);
         if (home === void 0) return { ok: false, error: { code: "internal", message: "\u5B9A\u4F4D\u4E0D\u5230\u63D2\u4EF6\u6570\u636E\u76EE\u5F55" } };
         const state = loadWorkbuddyTasksState(home);
         const now = Date.now();
         return { ok: true, value: { legs: pickScheduledLegs(state.settings, now), clock: beijingClock(now) } };
       }
-      case "workbuddy.tasks.setFrozen": {
+      case "buddy.tasks.setFrozen": {
         const home = resolveChannelPackHome(ctx);
         if (home === void 0) return { ok: false, error: { code: "internal", message: "\u5B9A\u4F4D\u4E0D\u5230\u63D2\u4EF6\u6570\u636E\u76EE\u5F55" } };
         const req = payload ?? {};
@@ -67707,7 +67716,7 @@ function registerChannelPackEndpoints(ctx, pool, codearts, buddy, workbuddy, qod
         saveWorkbuddyTasksState(home, state);
         return { ok: true, value: { accountId, frozen: entry.frozen } };
       }
-      case "workbuddy.tasks.logs": {
+      case "buddy.tasks.logs": {
         const home = resolveChannelPackHome(ctx);
         if (home === void 0) return { ok: false, error: { code: "internal", message: "\u5B9A\u4F4D\u4E0D\u5230\u63D2\u4EF6\u6570\u636E\u76EE\u5F55" } };
         const req = payload ?? {};
