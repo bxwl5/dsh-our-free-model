@@ -41824,6 +41824,25 @@ var QoderAdapter = class extends LlmAdapter3 {
         }
         const payload = await response.json().catch(() => void 0);
         const rows = parseQoderCatalog(payload, this.product.fallbackModels, this.product.modelScene);
+        if (rows.length === 0) {
+          const shape = (() => {
+            try {
+              const rec = payload;
+              const keys = Object.keys(rec).slice(0, 8).map((key) => {
+                const value = rec[key];
+                if (Array.isArray(value)) return `${key}[${value.length}]`;
+                if (value !== null && typeof value === "object") return `${key}{${Object.keys(value).slice(0, 6).join(",")}}`;
+                return `${key}:${typeof value}`;
+              });
+              return keys.join(" ");
+            } catch {
+              return "\u65E0\u6CD5\u8BFB\u53D6\u7ED3\u6784";
+            }
+          })();
+          console.warn(
+            `[channel-pack] \u76EE\u5F55\u89E3\u6790\u4E3A\u7A7A provider=${this.product.id} scene=${this.product.modelScene ?? "-"} \u7ED3\u6784=${shape} \u7247\u6BB5=${JSON.stringify(payload).slice(0, 300)}`
+          );
+        }
         if (rows.length > 0) {
           this.remoteModels = rows;
           this.remoteModelsAt = Date.now();

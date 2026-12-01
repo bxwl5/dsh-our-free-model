@@ -803,6 +803,26 @@ export class QoderAdapter extends LlmAdapter {
         }
         const payload: unknown = await response.json().catch(() => undefined)
         const rows = parseQoderCatalog(payload, this.product.fallbackModels, this.product.modelScene)
+        if (rows.length === 0) {
+          // 请求成功但**解析不出条目**：把真实结构与开头片段打出来。这条日志是
+          // 「上游目录形状变了却静默回落兜底表」的唯一观测点。
+          const shape = (() => {
+            try {
+              const rec = payload as Record<string, unknown>
+              const keys = Object.keys(rec).slice(0, 8).map((key) => {
+                const value = rec[key]
+                if (Array.isArray(value)) return `${key}[${value.length}]`
+                if (value !== null && typeof value === 'object') return `${key}{${Object.keys(value as Record<string, unknown>).slice(0, 6).join(',')}}`
+                return `${key}:${typeof value}`
+              })
+              return keys.join(' ')
+            } catch { return '无法读取结构' }
+          })()
+          console.warn(
+            `[channel-pack] 目录解析为空 provider=${this.product.id} scene=${this.product.modelScene ?? '-'}`
+            + ` 结构=${shape} 片段=${JSON.stringify(payload).slice(0, 300)}`,
+          )
+        }
         if (rows.length > 0) {
           this.remoteModels = rows
           this.remoteModelsAt = Date.now()
