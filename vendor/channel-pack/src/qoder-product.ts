@@ -333,6 +333,14 @@ export interface QoderProduct {
    * 界面只能回落到兜底表 —— 用户实测「magpie 那边十几个，这边只有 3 个」）。
    */
   clientHeaders?: () => Record<string, string>
+  /**
+   * 远端目录**直接覆盖**落盘（不做「新增模型默认关闭」那套）。
+   *
+   * 千问办公的 qwork 表就是整份权威目录，用户要求「和别的渠道一样：拿到远端就
+   * 直接覆盖」。开着时写盘走 `writeModelCatalog`（纯覆盖），关着时走
+   * `writeModelCatalogClosingNew`（新出现的模型先关起来等用户确认）。
+   */
+  overwriteCatalog?: boolean
   /** 是否有签到/活动端点。缺省 true；千问办公为 false（上游没有）。 */
   checkinEnabled?: boolean
   /**
@@ -766,6 +774,7 @@ export const QWENWORK: QoderProduct = {
   userInfoPath: '/api/v1/adapter/user/account-context?include=user,plan,quota',
   walletsPath: '/api/v1/adapter/user/wallets',
   checkinEnabled: false,
+  overwriteCatalog: true,
   deviceRefreshTarget: 'c',
   clientHeaders: () => qwenworkClientHeaders(),
   modelScene: 'qwork',

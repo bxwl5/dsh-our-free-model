@@ -277,6 +277,15 @@ export async function writeModelCatalogClosingNew(
     listDisabledModels(p: string): Record<string, boolean>
     setModelsDisabled(p: string, ids: readonly string[]): Promise<void>
   } | undefined,
+  /**
+   * `overwrite: true` = **纯覆盖**：写盘并只刷新基准，不把新出现的模型关掉。
+   *
+   * 给「上游给的就是整份权威目录」的站点用（千问办公的 qwork 表）。这类站点
+   * 用户明确要求「拿到远端就直接覆盖」，与默认的「新增模型先关起来等确认」
+   * 语义冲突 —— 但入口必须仍是本函数：`writeModelCatalog` 是内部原语，直接
+   * 调用会绕过收口，模型门禁会判红。
+   */
+  options: { overwrite?: boolean } = {},
 ): Promise<void> {
   // ① 先取「上一份目录」的 id 基准，再覆盖（覆盖会刷新基准）。
   const known = previousIds.get(provider)
@@ -284,6 +293,7 @@ export async function writeModelCatalogClosingNew(
   rememberCatalogIds(provider, models)
   // ② 写快照（整份覆盖，既有语义）。
   writeModelCatalog(provider, models)
+  if (options.overwrite === true) return
   if (pool === undefined || known === undefined) return
   // ③ 新增 = 本次有、上一份没有。没有基准（首次拉到）时不关任何东西。
   const fresh = newModelIdsSinceLastCatalogKnown(provider, models, known)

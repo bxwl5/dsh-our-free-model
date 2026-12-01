@@ -865,7 +865,13 @@ export class QoderAdapter extends LlmAdapter {
         if (rows.length > 0) {
           this.remoteModels = rows
           this.remoteModelsAt = Date.now()
-          void writeModelCatalogClosingNew(this.product.id, rows, this.options.accountPool)
+          // 落盘（不是只留内存）：进程重启后目录仍然在。写入方式按产品区分 ——
+          // 千问办公这类「上游给的就是整份权威目录」的站点直接覆盖；其余站点沿用
+          // 「新增模型默认关闭」的收口，避免上游上新后未经用户确认就默认启用。
+          void writeModelCatalogClosingNew(
+            this.product.id, rows, this.options.accountPool,
+            this.product.overwriteCatalog === true ? { overwrite: true } : {},
+          )
         }
       } catch {
         // 兜底表接管（含 uid 缺失时 buildCosyHeaders 抛错的情况）。

@@ -35206,10 +35206,11 @@ function writeModelCatalog(provider, models) {
     logger?.warn(`[channel-pack] \u5199\u5165\u6A21\u578B\u76EE\u5F55\u5FEB\u7167\u5931\u8D25\uFF08${provider}\uFF09: ${String(error)}`);
   }
 }
-async function writeModelCatalogClosingNew(provider, models, pool) {
+async function writeModelCatalogClosingNew(provider, models, pool, options = {}) {
   const known = previousIds.get(provider) ?? readModelCatalogSafe(provider);
   rememberCatalogIds(provider, models);
   writeModelCatalog(provider, models);
+  if (options.overwrite === true) return;
   if (pool === void 0 || known === void 0) return;
   const fresh = newModelIdsSinceLastCatalogKnown(provider, models, known);
   if (fresh.length === 0) return;
@@ -41462,6 +41463,7 @@ var QWENWORK = {
   userInfoPath: "/api/v1/adapter/user/account-context?include=user,plan,quota",
   walletsPath: "/api/v1/adapter/user/wallets",
   checkinEnabled: false,
+  overwriteCatalog: true,
   deviceRefreshTarget: "c",
   clientHeaders: () => qwenworkClientHeaders(),
   modelScene: "qwork",
@@ -41857,7 +41859,12 @@ var QoderAdapter = class extends LlmAdapter3 {
         if (rows.length > 0) {
           this.remoteModels = rows;
           this.remoteModelsAt = Date.now();
-          void writeModelCatalogClosingNew(this.product.id, rows, this.options.accountPool);
+          void writeModelCatalogClosingNew(
+            this.product.id,
+            rows,
+            this.options.accountPool,
+            this.product.overwriteCatalog === true ? { overwrite: true } : {}
+          );
         }
       } catch {
       } finally {
@@ -75467,9 +75474,6 @@ function apply(ctx, config = {}) {
     product: QWENWORK,
     currentAccountId: () => activeQoderAccountId.get(QWENWORK.id)
   });
-  if (restoreModelCatalog(QWENWORK.id, void 0) === void 0) {
-    writeModelCatalogClosingNew(QWENWORK.id, QWENWORK.fallbackModels, pool);
-  }
   const trae = new TraeAuth(ctx);
   const traeAdapter = registerTraeLlm(ctx, {
     // 与上方同因：出口层全渠道指纹清洗兜底（见 qoder 处完整说明）。
