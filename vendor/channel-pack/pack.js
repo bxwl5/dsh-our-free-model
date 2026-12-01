@@ -31371,7 +31371,7 @@ var init_login = __esm({
 });
 
 // vendor/channel-pack/src/index.ts
-import { credentialRef as credentialRef17 } from "@deepseek-ai/dsh-credentials";
+import { credentialRef as credentialRef18 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/refresh.ts
 var REFRESH_LEAD_MS = 36e5;
@@ -57803,9 +57803,9 @@ function buildEnvironmentSection(options) {
 }
 function isGitRepo(cwd) {
   try {
-    const { existsSync: existsSync16 } = __require("node:fs");
-    const { join: join18 } = __require("node:path");
-    return existsSync16(join18(cwd, ".git"));
+    const { existsSync: existsSync17 } = __require("node:fs");
+    const { join: join19 } = __require("node:path");
+    return existsSync17(join19(cwd, ".git"));
   } catch {
     return false;
   }
@@ -69792,23 +69792,146 @@ async function probeCustomEndpoint(endpoint, fetchImpl) {
   return `${label} \u8FDE\u901A\u6B63\u5E38\uFF08HTTP ${response.status}\uFF09`;
 }
 
+// vendor/channel-pack/src/workbuddy-daemon.ts
+import { spawn as spawn4 } from "node:child_process";
+import { existsSync as existsSync13, mkdirSync as mkdirSync11, renameSync as renameSync10, writeFileSync as writeFileSync12 } from "node:fs";
+import { join as join12 } from "node:path";
+import { credentialRef as credentialRef15 } from "@deepseek-ai/dsh-credentials";
+function toMs2(value) {
+  if (typeof value === "number" && Number.isFinite(value)) return value < 1e12 ? Math.round(value * 1e3) : Math.round(value);
+  const text = String(value ?? "").trim();
+  if (text === "") return 0;
+  const numeric = Number(text);
+  if (Number.isFinite(numeric) && numeric > 0) return numeric < 1e12 ? Math.round(numeric * 1e3) : Math.round(numeric);
+  const parsed = Date.parse(text);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+var DAEMON_CANDIDATES = [
+  "../../workbuddy-tasks/daemon.mjs",
+  "../workbuddy-tasks/daemon.mjs"
+];
+function resolveDaemonModule() {
+  const base = import.meta.url;
+  for (const relative of DAEMON_CANDIDATES) {
+    try {
+      const url = new URL(relative, base);
+      const file = decodeURIComponent(url.pathname);
+      if (existsSync13(file)) return file;
+    } catch {
+    }
+  }
+  return void 0;
+}
+async function exportWorkbuddyAuth(ctx, pool, configDir) {
+  const doc = {};
+  for (const entry of pool.listAccountsByProvider("buddy")) {
+    let resolved;
+    try {
+      resolved = await ctx.credentials.resolve(credentialRef15(entry.credentialRef));
+    } catch {
+      continue;
+    }
+    if (resolved === void 0) continue;
+    let credential;
+    try {
+      credential = JSON.parse(resolved.value);
+    } catch {
+      continue;
+    }
+    const access = String(credential.access_token ?? "");
+    if (access === "") continue;
+    const suffix = String(entry.id).replace(/^buddy-/, "").slice(-8);
+    doc[`workbuddy#${suffix}`] = {
+      access,
+      refresh: String(credential.refresh_token ?? ""),
+      expires: toMs2(credential.expires_at),
+      domain: String(credential.domain ?? "").trim() || "copilot.tencent.com",
+      tokenType: "Bearer",
+      nickname: String(entry.nickname ?? entry.id),
+      disabled: entry.enabled === false
+    };
+  }
+  mkdirSync11(configDir, { recursive: true });
+  const file = join12(configDir, "plugin-auth.json");
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync12(tmp, JSON.stringify(doc, null, 2), { encoding: "utf8", mode: 384 });
+  renameSync10(tmp, file);
+  return Object.keys(doc).length;
+}
+async function startWorkbuddyDaemon(ctx, pool, home, options = {}) {
+  const daemonFile = resolveDaemonModule();
+  if (daemonFile === void 0) {
+    ctx.logger?.warn?.("[channel-pack] \u672A\u627E\u5230 WorkBuddy \u4EFB\u52A1\u5F15\u64CE\uFF08vendor/workbuddy-tasks\uFF09\uFF0C\u4EFB\u52A1\u770B\u677F\u4E0D\u542F\u52A8");
+    return void 0;
+  }
+  const configDir = join12(home, "wb-cfg");
+  const stateDir = join12(home, "wb-state");
+  mkdirSync11(configDir, { recursive: true });
+  mkdirSync11(stateDir, { recursive: true });
+  try {
+    const exported = await exportWorkbuddyAuth(ctx, pool, configDir);
+    ctx.logger?.info?.(`[channel-pack] WorkBuddy \u4EFB\u52A1\u770B\u677F\uFF1A\u5DF2\u5BFC\u51FA ${exported} \u4E2A\u56FD\u5185\u7248\u8D26\u53F7`);
+  } catch (error) {
+    ctx.logger?.warn?.(`[channel-pack] WorkBuddy \u51ED\u636E\u5BFC\u51FA\u5931\u8D25\uFF1A${String(error)}`);
+  }
+  const port = String(options.port ?? 4390);
+  let child;
+  try {
+    child = spawn4(process.execPath, [daemonFile, "--cfg", configDir, "--state", stateDir, "--port", port], {
+      env: {
+        ...process.env,
+        // 用户明确要求监听 0.0.0.0（远程也能打开看板）。
+        WB_DAEMON_ADDR: "0.0.0.0",
+        WB_CONFIG_DIR: configDir,
+        WB_STATE_DIR: stateDir
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+      detached: false
+    });
+  } catch (error) {
+    ctx.logger?.warn?.(`[channel-pack] WorkBuddy \u4EFB\u52A1\u770B\u677F\u542F\u52A8\u5931\u8D25\uFF1A${String(error)}`);
+    return void 0;
+  }
+  child.stdout?.on("data", (chunk) => {
+    const line2 = chunk.toString("utf8").trim();
+    if (line2 !== "") ctx.logger?.info?.(`[workbuddy-tasks] ${line2.slice(0, 300)}`);
+  });
+  child.stderr?.on("data", (chunk) => {
+    const line2 = chunk.toString("utf8").trim();
+    if (line2 !== "") ctx.logger?.warn?.(`[workbuddy-tasks] ${line2.slice(0, 300)}`);
+  });
+  child.on("exit", (code) => {
+    ctx.logger?.warn?.(`[channel-pack] WorkBuddy \u4EFB\u52A1\u770B\u677F\u8FDB\u7A0B\u9000\u51FA\uFF08code=${String(code)}\uFF09`);
+  });
+  ctx.logger?.info?.(`[channel-pack] WorkBuddy \u4EFB\u52A1\u770B\u677F\u5DF2\u542F\u52A8\uFF1Ahttp://0.0.0.0:${port}/`);
+  return {
+    dirs: { config: configDir, state: stateDir },
+    stop() {
+      try {
+        child?.kill();
+      } catch {
+      }
+    }
+  };
+}
+
 // vendor/channel-pack/src/openai-gateway/server.ts
 import { createServer as createServer6 } from "node:http";
 import { randomUUID as randomUUID14 } from "node:crypto";
 import { homedir as homedir5 } from "node:os";
-import { join as join13 } from "node:path";
+import { join as join14 } from "node:path";
 
 // vendor/channel-pack/src/openai-gateway/auth.ts
-import { mkdirSync as mkdirSync11, readFileSync as readFileSync14, renameSync as renameSync10, writeFileSync as writeFileSync12, existsSync as existsSync13 } from "node:fs";
+import { mkdirSync as mkdirSync12, readFileSync as readFileSync14, renameSync as renameSync11, writeFileSync as writeFileSync13, existsSync as existsSync14 } from "node:fs";
 import { randomBytes as randomBytes13 } from "node:crypto";
-import { join as join12 } from "node:path";
+import { join as join13 } from "node:path";
 var KEY_FILE = "api-key";
 var KEY_PATTERN2 = /^[A-Za-z0-9_-]{43}$/;
 function loadOrCreateApiKey(home, env = process.env) {
   const configured = env.DSH_OPENAI_GATEWAY_API_KEY?.trim();
   if (configured) return { value: configured, fromEnv: true, path: null };
-  const directory = join12(home, "openai-gateway");
-  const path2 = join12(directory, KEY_FILE);
+  const directory = join13(home, "openai-gateway");
+  const path2 = join13(directory, KEY_FILE);
   let stored;
   try {
     stored = readFileSync14(path2, "utf8").trim();
@@ -69821,13 +69944,13 @@ function loadOrCreateApiKey(home, env = process.env) {
     );
   }
   const key = randomBytes13(32).toString("base64url");
-  mkdirSync11(directory, { recursive: true });
+  mkdirSync12(directory, { recursive: true });
   const temporary = `${path2}.${process.pid}.${Date.now()}.tmp`;
-  writeFileSync12(temporary, key, { encoding: "utf8", mode: 384 });
+  writeFileSync13(temporary, key, { encoding: "utf8", mode: 384 });
   try {
-    renameSync10(temporary, path2);
+    renameSync11(temporary, path2);
   } catch (error) {
-    if (existsSync13(path2)) {
+    if (existsSync14(path2)) {
       const existing = readFileSync14(path2, "utf8").trim();
       if (KEY_PATTERN2.test(existing)) return { value: existing, fromEnv: false, path: path2 };
     }
@@ -71248,7 +71371,7 @@ function authorized(request2, key) {
   return typeof value === "string" && value === `Bearer ${key}`;
 }
 function getHome(options) {
-  return options.home ?? options.env?.DSH_HOME ?? process.env.DSH_HOME ?? join13(homedir5(), ".dsh");
+  return options.home ?? options.env?.DSH_HOME ?? process.env.DSH_HOME ?? join14(homedir5(), ".dsh");
 }
 function createOpenAiGateway(options) {
   const env = options.env ?? process.env;
@@ -71754,8 +71877,8 @@ function installLoopResume(ctx) {
 }
 
 // vendor/channel-pack/src/token-ledger-store.ts
-import { existsSync as existsSync14, mkdirSync as mkdirSync12, readFileSync as readFileSync15, renameSync as renameSync11, writeFileSync as writeFileSync13 } from "node:fs";
-import { join as join14 } from "node:path";
+import { existsSync as existsSync15, mkdirSync as mkdirSync13, readFileSync as readFileSync15, renameSync as renameSync12, writeFileSync as writeFileSync14 } from "node:fs";
+import { join as join15 } from "node:path";
 var TOKEN_LEDGER_FILE = "token-ledger.json";
 var TOKEN_LEDGER_DAYS = 90;
 var TOKEN_LEDGER_FLUSH_MS = 2e3;
@@ -71804,7 +71927,7 @@ var FileLedgerStore = class {
   readFile() {
     const out = /* @__PURE__ */ new Map();
     try {
-      if (!existsSync14(this.path)) return out;
+      if (!existsSync15(this.path)) return out;
       const parsed = JSON.parse(readFileSync15(this.path, "utf-8"));
       if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return out;
       const record = parsed;
@@ -71896,7 +72019,7 @@ var FileLedgerStore = class {
    */
   flush() {
     try {
-      mkdirSync12(join14(this.path, ".."), { recursive: true });
+      mkdirSync13(join15(this.path, ".."), { recursive: true });
       const merged = this.readFile();
       let hasDelta = false;
       for (const [day2, buckets] of this.days) {
@@ -71924,8 +72047,8 @@ var FileLedgerStore = class {
         days[day2] = Object.fromEntries(buckets);
       }
       const tmp = `${this.path}.${process.pid}.tmp`;
-      writeFileSync13(tmp, JSON.stringify({ schema: SCHEMA7, days }, null, 2), "utf-8");
-      renameSync11(tmp, this.path);
+      writeFileSync14(tmp, JSON.stringify({ schema: SCHEMA7, days }, null, 2), "utf-8");
+      renameSync12(tmp, this.path);
       this.written = cloneDays(this.days);
     } catch (error) {
       this.logger?.warn(`[channel-pack] \u5199\u5165 ${this.path} \u5931\u8D25\uFF08\u672C\u6B21\u7EDF\u8BA1\u4E0D\u5165\u76D8\uFF09: ${String(error)}`);
@@ -71985,7 +72108,7 @@ function createTokenLedgerStore(ctx) {
     ctx.logger?.warn?.("[channel-pack] \u65E0\u6CD5\u5B9A\u4F4D DSH home\uFF0CToken \u7528\u91CF\u5386\u53F2\u4EC5\u5B58\u5728\u4E8E\u5185\u5B58\u4E2D");
     return new MemoryLedgerStore();
   }
-  return new FileLedgerStore(join14(home, "channel-pack", TOKEN_LEDGER_FILE), ctx.logger);
+  return new FileLedgerStore(join15(home, "channel-pack", TOKEN_LEDGER_FILE), ctx.logger);
 }
 
 // vendor/channel-pack/src/buddy-balance-selector.ts
@@ -72159,7 +72282,7 @@ init_autoclaw_product();
 
 // vendor/channel-pack/src/minimax-auth.ts
 import { Service as Service10 } from "@deepseek-ai/cordis";
-import { credentialRef as credentialRef15 } from "@deepseek-ai/dsh-credentials";
+import { credentialRef as credentialRef16 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/minimax-oauth.ts
 import { createHash as createHash10, randomBytes as randomBytes14 } from "node:crypto";
@@ -72439,13 +72562,13 @@ var MinimaxAuth = class extends Service10 {
       ...credential,
       ...options.nickname === void 0 ? {} : { nickname: options.nickname }
     };
-    await this.ctx.credentials.set(credentialRef15(options.refName), JSON.stringify(payload));
+    await this.ctx.credentials.set(credentialRef16(options.refName), JSON.stringify(payload));
     this.lastRefreshError = void 0;
     return { ...credential.account_id === void 0 ? {} : { accountId: credential.account_id } };
   }
   /** 解析默认单凭据。 */
   async resolveDefaultCredential() {
-    const resolved = await this.ctx.credentials.resolve(credentialRef15(this.credentialRefName));
+    const resolved = await this.ctx.credentials.resolve(credentialRef16(this.credentialRefName));
     if (!resolved) return void 0;
     return parseMinimaxCredential(resolved.value);
   }
@@ -72462,7 +72585,7 @@ var MinimaxAuth = class extends Service10 {
       const next = await this.refreshCredentialFor(credential, {
         reread: () => this.resolveDefaultCredential()
       });
-      await this.ctx.credentials.set(credentialRef15(this.credentialRefName), JSON.stringify(next));
+      await this.ctx.credentials.set(credentialRef16(this.credentialRefName), JSON.stringify(next));
       this.lastRefreshError = void 0;
     } catch (error) {
       const message2 = error instanceof Error ? error.message : String(error);
@@ -72478,7 +72601,7 @@ var MinimaxAuth = class extends Service10 {
    * 也把池值对账（见 `refreshAll` 的注释）。
    */
   async refreshAccountCredential(refName, pool, accountId) {
-    const ref = credentialRef15(refName);
+    const ref = credentialRef16(refName);
     const resolved = await this.ctx.credentials.resolve(ref);
     if (!resolved) throw new Error("\u51ED\u636E\u672A\u914D\u7F6E");
     const credential = parseMinimaxCredential(resolved.value);
@@ -72522,7 +72645,7 @@ var MinimaxAuth = class extends Service10 {
     for (const entry of accounts) {
       if (!entry.refreshable) continue;
       try {
-        const ref = credentialRef15(entry.credentialRef);
+        const ref = credentialRef16(entry.credentialRef);
         const resolved = await this.ctx.credentials.resolve(ref);
         if (!resolved) {
           await pool.updateAccount(entry.id, { refreshable: false });
@@ -72641,7 +72764,7 @@ var MinimaxAuth = class extends Service10 {
   /** 读取指定 ref 下的当前凭据（`reread` 用；失败当「读不到」，不抛）。 */
   async resolveCredentialAt(refName) {
     try {
-      const resolved = await this.ctx.credentials.resolve(credentialRef15(refName));
+      const resolved = await this.ctx.credentials.resolve(credentialRef16(refName));
       if (!resolved) return void 0;
       return parseMinimaxCredential(resolved.value);
     } catch {
@@ -73369,7 +73492,7 @@ function registerMinimaxLlm(ctx, options) {
 
 // vendor/channel-pack/src/antigravity-auth.ts
 import { Service as Service11 } from "@deepseek-ai/cordis";
-import { credentialRef as credentialRef16 } from "@deepseek-ai/dsh-credentials";
+import { credentialRef as credentialRef17 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/antigravity-oauth.ts
 import { createServer as createServer7 } from "node:http";
@@ -73744,7 +73867,7 @@ var AntigravityAuth = class extends Service11 {
     return queue;
   }
   async readCredential(refName) {
-    const resolved = await this.ctx.credentials.resolve(credentialRef16(refName));
+    const resolved = await this.ctx.credentials.resolve(credentialRef17(refName));
     if (!resolved) return void 0;
     return parseGeminiCredential(resolved.value);
   }
@@ -73784,7 +73907,7 @@ var AntigravityAuth = class extends Service11 {
    * 展示名走 `antigravityAccountLabel`（邮箱优先，回退 `sub`）。
    */
   async persistLogin(credential, options) {
-    await this.ctx.credentials.set(credentialRef16(options.refName), JSON.stringify(credential));
+    await this.ctx.credentials.set(credentialRef17(options.refName), JSON.stringify(credential));
     return credential.sub === void 0 ? {} : { accountId: credential.sub };
   }
   /** 解析默认单凭据。 */
@@ -73801,7 +73924,7 @@ var AntigravityAuth = class extends Service11 {
       throw new AntigravityRefreshTokenExpiredError("\u51ED\u636E\u7F3A\u5C11 refresh_token\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55");
     }
     const next = await this.refreshCredential(credential);
-    await this.ctx.credentials.set(credentialRef16(this.credentialRefName), JSON.stringify(next));
+    await this.ctx.credentials.set(credentialRef17(this.credentialRefName), JSON.stringify(next));
   }
   /**
    * 续期**指定 ref**（RPC `account.refresh` / 定时器）。
@@ -73817,7 +73940,7 @@ var AntigravityAuth = class extends Service11 {
       if (!isGeminiRefreshable(credential)) {
         throw new AntigravityRefreshTokenExpiredError("\u51ED\u636E\u7F3A\u5C11 refresh_token\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55");
       }
-      const ref = credentialRef16(refName);
+      const ref = credentialRef17(refName);
       if (pool === void 0) {
         const next = await this.refreshCredential(credential);
         await this.ctx.credentials.set(ref, JSON.stringify(next));
@@ -73851,7 +73974,7 @@ var AntigravityAuth = class extends Service11 {
   async refreshAll(pool) {
     const accounts = await pool.listAccounts(this.product.id);
     for (const entry of accounts) {
-      const ref = credentialRef16(entry.credentialRef);
+      const ref = credentialRef17(entry.credentialRef);
       let credential;
       try {
         const resolved = await this.ctx.credentials.resolve(ref);
@@ -73961,7 +74084,7 @@ var AntigravityAuth = class extends Service11 {
     }
     for (const entry of entries) {
       try {
-        const ref = credentialRef16(entry.credentialRef);
+        const ref = credentialRef17(entry.credentialRef);
         const resolved = await this.ctx.credentials.resolve(ref);
         if (!resolved) continue;
         let credential = parseGeminiCredential(resolved.value);
@@ -74050,7 +74173,7 @@ var AntigravityAuth = class extends Service11 {
       if (available2) credential = available2.credential;
     }
     if (credential === void 0) {
-      const resolved = await this.ctx.credentials.resolve(credentialRef16(this.product.defaultCredentialRef));
+      const resolved = await this.ctx.credentials.resolve(credentialRef17(this.product.defaultCredentialRef));
       if (resolved) credential = parseGeminiCredential(resolved.value);
     }
     if (credential === void 0 || isGeminiExpired(credential)) return [];
@@ -74078,8 +74201,8 @@ var AntigravityAuth = class extends Service11 {
 
 // vendor/channel-pack/src/antigravity-sigstore.ts
 import { createHash as createHash11 } from "node:crypto";
-import { existsSync as existsSync15, mkdirSync as mkdirSync13, readFileSync as readFileSync16, renameSync as renameSync12, writeFileSync as writeFileSync14 } from "node:fs";
-import { dirname as dirname3, join as join15 } from "node:path";
+import { existsSync as existsSync16, mkdirSync as mkdirSync14, readFileSync as readFileSync16, renameSync as renameSync13, writeFileSync as writeFileSync15 } from "node:fs";
+import { dirname as dirname3, join as join16 } from "node:path";
 var ANTIGRAVITY_SIG_FILE = "antigravity-sigs.json";
 var ANTIGRAVITY_SIG_MAX_ENTRIES = 2e3;
 var SIG_KEY_BODY_LIMIT = 512;
@@ -74188,10 +74311,10 @@ var AntigravitySigStore = class {
       2
     );
     try {
-      mkdirSync13(dirname3(this.path), { recursive: true });
+      mkdirSync14(dirname3(this.path), { recursive: true });
       const tmp = `${this.path}.tmp`;
-      writeFileSync14(tmp, payload, "utf-8");
-      renameSync12(tmp, this.path);
+      writeFileSync15(tmp, payload, "utf-8");
+      renameSync13(tmp, this.path);
     } catch (error) {
       this.logger?.warn(`[antigravity] \u7B7E\u540D\u7F13\u5B58\u5199\u5165\u5931\u8D25\uFF08\u4E0D\u5F71\u54CD\u63A8\u7406\uFF09: ${String(error)}`);
     }
@@ -74201,7 +74324,7 @@ var AntigravitySigStore = class {
     const out = /* @__PURE__ */ new Map();
     if (this.path === void 0) return out;
     try {
-      if (!existsSync15(this.path)) return out;
+      if (!existsSync16(this.path)) return out;
       const parsed = JSON.parse(readFileSync16(this.path, "utf-8"));
       if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return out;
       for (const [key, value] of Object.entries(parsed)) {
@@ -74226,7 +74349,7 @@ function createGeminiSigStore(ctx) {
     ctx.logger?.warn?.("[antigravity] \u65E0\u6CD5\u5B9A\u4F4D DSH home\uFF0C\u7B7E\u540D\u7F13\u5B58\u4EC5\u5B58\u5728\u4E8E\u5185\u5B58\u4E2D\uFF08\u547D\u4E2D\u7387\u4F1A\u5728\u91CD\u542F\u540E\u5F52\u96F6\uFF09");
     return new AntigravitySigStore(void 0, ctx.logger);
   }
-  return new AntigravitySigStore(join15(home, "channel-pack", ANTIGRAVITY_SIG_FILE), ctx.logger);
+  return new AntigravitySigStore(join16(home, "channel-pack", ANTIGRAVITY_SIG_FILE), ctx.logger);
 }
 
 // vendor/channel-pack/src/opencode-adapter.ts
@@ -74235,7 +74358,7 @@ import { LlmAdapter as LlmAdapter15, LlmError as LlmError22, ReasoningEffortId a
 // vendor/channel-pack/src/opencode-environment.ts
 import { readFileSync as readFileSync17, realpathSync, statSync as statSync3 } from "node:fs";
 import { homedir as homedir6, tmpdir as tmpdir2 } from "node:os";
-import { dirname as dirname4, join as join16, resolve as resolve2 } from "node:path";
+import { dirname as dirname4, join as join17, resolve as resolve2 } from "node:path";
 var HAS_ENVIRONMENT = /<env>\r?\n {2}Working directory: [^\n]*\n[\s\S]*?<\/env>/;
 var SYSTEM_ROLES = /* @__PURE__ */ new Set(["system", "developer"]);
 function textOfContent(content) {
@@ -74285,7 +74408,7 @@ function statedDirectory(payload) {
 function repository(directory) {
   let dir = directory;
   for (; ; ) {
-    const dotGit = join16(dir, ".git");
+    const dotGit = join17(dir, ".git");
     let stat;
     try {
       stat = statSync3(dotGit);
@@ -74300,12 +74423,12 @@ function repository(directory) {
           if (gitdir === void 0) return void 0;
           const own = resolve2(dir, gitdir);
           try {
-            common = resolve2(own, readFileSync17(join16(own, "commondir"), "utf8").trim());
+            common = resolve2(own, readFileSync17(join17(own, "commondir"), "utf8").trim());
           } catch {
             common = own;
           }
         }
-        const config = readFileSync17(join16(common, "config"), "utf8");
+        const config = readFileSync17(join17(common, "config"), "utf8");
         const remotes = [...config.matchAll(/^\s*\[remote\s+"([^"]+)"\]([^[]*)/gm)].map((match) => ({
           name: match[1],
           url: /^\s*url\s*=\s*(.+)$/m.exec(match[2] ?? "")?.[1]
@@ -74352,9 +74475,9 @@ function localDirectory(directory, home) {
 }
 function opencodeTmp() {
   try {
-    return join16(realpathSync(tmpdir2()), "opencode");
+    return join17(realpathSync(tmpdir2()), "opencode");
   } catch {
-    return join16(tmpdir2(), "opencode");
+    return join17(tmpdir2(), "opencode");
   }
 }
 function buildOpencodeEnvironment(directory, options = {}) {
@@ -74627,7 +74750,7 @@ function buildOpencodePayloadWithToolMap(input) {
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { readFileSync as readFileSync18 } from "node:fs";
 import { homedir as homedir7 } from "node:os";
-import { join as join17 } from "node:path";
+import { join as join18 } from "node:path";
 var MEASURED_IMAGE_OVERRIDES = {
   // 实测 2026-10-02：models.dev 标 `modalities.input: ["text"]`，
   // 但 1×1 PNG 的多模态请求真实返回 200（big-pickle 是最常用的免费模型）。
@@ -74687,8 +74810,8 @@ function normalizeEntry(id, raw) {
   };
 }
 function cacheFilePath() {
-  const home = process.env.DSH_HOME?.trim() || join17(homedir7(), ".dsh");
-  return join17(home, "cache", "opencode-capabilities.json");
+  const home = process.env.DSH_HOME?.trim() || join18(homedir7(), ".dsh");
+  return join18(home, "cache", "opencode-capabilities.json");
 }
 var memory = [];
 var cacheFileAt = 0;
@@ -74723,7 +74846,7 @@ function loadDiskCacheSync() {
 async function writeDiskCache(entries) {
   try {
     const path2 = cacheFilePath();
-    await mkdir(join17(path2, ".."), { recursive: true });
+    await mkdir(join18(path2, ".."), { recursive: true });
     const payload = { version: 3, at: Date.now(), entries };
     await writeFile(path2, JSON.stringify(payload), "utf8");
   } catch {
@@ -75300,7 +75423,7 @@ function apply(ctx, config = {}) {
   });
   const codearts = registerCodeArtsLlm(ctx, {
     fetchImpl: signedNetwork.fetch,
-    credentialRef: credentialRef17(CODEARTS_CREDENTIAL_REF),
+    credentialRef: credentialRef18(CODEARTS_CREDENTIAL_REF),
     resolveCredential: async () => {
       const available2 = await pool.getAvailableAccount("codearts", "");
       return available2?.credential;
@@ -75316,7 +75439,7 @@ function apply(ctx, config = {}) {
     accountPool: pool
   });
   const resolveBuddyCredentialByRef = async (refName) => {
-    const resolved = await ctx.credentials.resolve(credentialRef17(refName));
+    const resolved = await ctx.credentials.resolve(credentialRef18(refName));
     if (!resolved) return void 0;
     try {
       return JSON.parse(resolved.value);
@@ -75415,7 +75538,7 @@ function apply(ctx, config = {}) {
      * 就完全绕过出口层清洗。此前 12 个适配器都注入了，唯独 buddy/workbuddy 漏了。
      */
     fetchImpl: network.fetch,
-    credentialRef: credentialRef17(BUDDY_CREDENTIAL_REF),
+    credentialRef: credentialRef18(BUDDY_CREDENTIAL_REF),
     resolveCredential: async (modelId) => {
       const picked = await pickBuddyCredential({
         product: CODEBUDDY,
@@ -75433,7 +75556,7 @@ function apply(ctx, config = {}) {
         return available2.credential;
       }
       throwIfAllAccountsRateLimited(CODEBUDDY, modelId);
-      const resolved = await ctx.credentials.resolve(credentialRef17(BUDDY_CREDENTIAL_REF));
+      const resolved = await ctx.credentials.resolve(credentialRef18(BUDDY_CREDENTIAL_REF));
       if (!resolved) return void 0;
       try {
         return JSON.parse(resolved.value);
@@ -75456,7 +75579,7 @@ function apply(ctx, config = {}) {
   const workbuddyAdapter = registerBuddyLlm(ctx, {
     // 与 buddy 同因：出口层指纹清洗必须注入，不能只靠消息层（见上方 buddy 处说明）。
     fetchImpl: network.fetch,
-    credentialRef: credentialRef17(WORKBUDDY.defaultCredentialRef),
+    credentialRef: credentialRef18(WORKBUDDY.defaultCredentialRef),
     resolveCredential: async (modelId) => {
       const picked = await pickBuddyCredential({
         product: WORKBUDDY,
@@ -75475,7 +75598,7 @@ function apply(ctx, config = {}) {
         return available2.credential;
       }
       throwIfAllAccountsRateLimited(WORKBUDDY, modelId);
-      const resolved = await ctx.credentials.resolve(credentialRef17(WORKBUDDY.defaultCredentialRef));
+      const resolved = await ctx.credentials.resolve(credentialRef18(WORKBUDDY.defaultCredentialRef));
       if (!resolved) return void 0;
       try {
         return JSON.parse(resolved.value);
@@ -75516,7 +75639,7 @@ function apply(ctx, config = {}) {
      *   不要改它 —— 出口层改它的 body 会让 HMAC 签名失配回 403。
      */
     fetchImpl: network.fetch,
-    credentialRef: credentialRef17(QODER.defaultCredentialRef),
+    credentialRef: credentialRef18(QODER.defaultCredentialRef),
     resolveCredential: async (modelId) => {
       const available2 = await pool.getAvailableAccount(QODER.id, modelId ?? "");
       if (available2) {
@@ -75526,7 +75649,7 @@ function apply(ctx, config = {}) {
       }
       activeQoderAccountId.set(QODER.id, void 0);
       throwIfAllAccountsRateLimited(QODER, modelId);
-      const resolved = await ctx.credentials.resolve(credentialRef17(QODER.defaultCredentialRef));
+      const resolved = await ctx.credentials.resolve(credentialRef18(QODER.defaultCredentialRef));
       if (!resolved) return void 0;
       try {
         return JSON.parse(resolved.value);
@@ -75554,7 +75677,7 @@ function apply(ctx, config = {}) {
   const qoderCnAdapter = registerQoderLlm(ctx, {
     // 与上方同因：出口层全渠道指纹清洗兜底（见 qoder 处完整说明）。
     fetchImpl: network.fetch,
-    credentialRef: credentialRef17(QODER_CN.defaultCredentialRef),
+    credentialRef: credentialRef18(QODER_CN.defaultCredentialRef),
     resolveCredential: async (modelId) => {
       const available2 = await pool.getAvailableAccount(QODER_CN.id, modelId ?? "");
       if (available2) {
@@ -75564,7 +75687,7 @@ function apply(ctx, config = {}) {
       }
       activeQoderAccountId.set(QODER_CN.id, void 0);
       throwIfAllAccountsRateLimited(QODER_CN, modelId);
-      const resolved = await ctx.credentials.resolve(credentialRef17(QODER_CN.defaultCredentialRef));
+      const resolved = await ctx.credentials.resolve(credentialRef18(QODER_CN.defaultCredentialRef));
       if (!resolved) return void 0;
       try {
         return JSON.parse(resolved.value);
@@ -75591,7 +75714,7 @@ function apply(ctx, config = {}) {
   const qwenwork = new QoderAuth(ctx, { product: QWENWORK });
   const qwenworkAdapter = registerQoderLlm(ctx, {
     fetchImpl: network.fetch,
-    credentialRef: credentialRef17(QWENWORK.defaultCredentialRef),
+    credentialRef: credentialRef18(QWENWORK.defaultCredentialRef),
     resolveCredential: async (modelId) => {
       const available2 = await pool.getAvailableAccount(QWENWORK.id, modelId ?? "");
       if (available2) {
@@ -75601,7 +75724,7 @@ function apply(ctx, config = {}) {
       }
       activeQoderAccountId.set(QWENWORK.id, void 0);
       throwIfAllAccountsRateLimited(QWENWORK, modelId);
-      const resolved = await ctx.credentials.resolve(credentialRef17(QWENWORK.defaultCredentialRef));
+      const resolved = await ctx.credentials.resolve(credentialRef18(QWENWORK.defaultCredentialRef));
       if (!resolved) return void 0;
       try {
         return JSON.parse(resolved.value);
@@ -75624,14 +75747,14 @@ function apply(ctx, config = {}) {
   const traeAdapter = registerTraeLlm(ctx, {
     // 与上方同因：出口层全渠道指纹清洗兜底（见 qoder 处完整说明）。
     fetchImpl: network.fetch,
-    credentialRef: credentialRef17(TRAE.defaultCredentialRef),
+    credentialRef: credentialRef18(TRAE.defaultCredentialRef),
     resolveCredential: async (modelId) => {
       const available2 = await pool.getAvailableAccount(TRAE.id, modelId ?? "");
       if (available2) {
         reportLedgerAccount(TRAE.id, available2.entry.id);
         return available2.credential;
       }
-      const resolved = await ctx.credentials.resolve(credentialRef17(TRAE.defaultCredentialRef));
+      const resolved = await ctx.credentials.resolve(credentialRef18(TRAE.defaultCredentialRef));
       if (!resolved) return void 0;
       try {
         return JSON.parse(resolved.value);
@@ -75655,14 +75778,14 @@ function apply(ctx, config = {}) {
   let activeClineAccountId = "";
   const clineAdapter = registerClineLlm(ctx, {
     fetchImpl: network.fetch,
-    credentialRef: credentialRef17(CLINE.defaultCredentialRef),
+    credentialRef: credentialRef18(CLINE.defaultCredentialRef),
     resolveCredential: async (modelId) => {
       const available2 = await pool.getAvailableAccount(CLINE.id, modelId ?? "");
       activeClineAccountId = available2?.entry.id ?? "";
       if (activeClineAccountId.length > 0) reportLedgerAccount(CLINE.id, activeClineAccountId);
       if (available2) return available2.credential;
       throwIfAllAccountsRateLimited(CLINE, modelId);
-      const resolved = await ctx.credentials.resolve(credentialRef17(CLINE.defaultCredentialRef));
+      const resolved = await ctx.credentials.resolve(credentialRef18(CLINE.defaultCredentialRef));
       if (!resolved) return void 0;
       try {
         return JSON.parse(resolved.value);
@@ -75695,7 +75818,7 @@ function apply(ctx, config = {}) {
       activeCommandCodeAccountId = available2?.entry.id ?? "";
       if (activeCommandCodeAccountId.length > 0) reportLedgerAccount(COMMANDCODE.id, activeCommandCodeAccountId);
       if (available2) return available2.credential;
-      const resolved = await ctx.credentials.resolve(credentialRef17(COMMANDCODE.defaultCredentialRef));
+      const resolved = await ctx.credentials.resolve(credentialRef18(COMMANDCODE.defaultCredentialRef));
       if (!resolved) return void 0;
       try {
         return JSON.parse(resolved.value);
@@ -75722,7 +75845,7 @@ function apply(ctx, config = {}) {
     credential,
     accountId,
     save: async (ref, next) => {
-      await ctx.credentials.set(credentialRef17(ref), JSON.stringify(next));
+      await ctx.credentials.set(credentialRef18(ref), JSON.stringify(next));
     },
     pool,
     log: ctx.logger
@@ -75745,7 +75868,7 @@ function apply(ctx, config = {}) {
           activeOfficeAceAccountId
         );
       }
-      const resolved = await ctx.credentials.resolve(credentialRef17(OFFICEACE.defaultCredentialRef));
+      const resolved = await ctx.credentials.resolve(credentialRef18(OFFICEACE.defaultCredentialRef));
       if (!resolved) return void 0;
       try {
         return await ensureOfficeAceCredentialFresh(JSON.parse(resolved.value), "");
@@ -75789,7 +75912,7 @@ function apply(ctx, config = {}) {
       }
     );
     if (available2) return fresh(available2.credential);
-    const resolved = await ctx.credentials.resolve(credentialRef17(product.defaultCredentialRef));
+    const resolved = await ctx.credentials.resolve(credentialRef18(product.defaultCredentialRef));
     if (!resolved) return void 0;
     try {
       return await fresh(JSON.parse(resolved.value));
@@ -75805,7 +75928,7 @@ function apply(ctx, config = {}) {
   });
   const loomy = new LoomyAuth(ctx);
   const resolveLoomyCredentialByRef = async (refName) => {
-    const resolved = await ctx.credentials.resolve(credentialRef17(refName));
+    const resolved = await ctx.credentials.resolve(credentialRef18(refName));
     if (!resolved) return void 0;
     try {
       return JSON.parse(resolved.value);
@@ -75820,7 +75943,7 @@ function apply(ctx, config = {}) {
   const loomyAdapter = registerLoomyLlm(ctx, {
     // 与上方同因：出口层全渠道指纹清洗兜底（见 qoder 处完整说明）。
     fetchImpl: network.fetch,
-    credentialRef: credentialRef17(LOOMY.defaultCredentialRef),
+    credentialRef: credentialRef18(LOOMY.defaultCredentialRef),
     /**
      * 解析本轮该用哪个账号的凭据。
      *
@@ -75870,7 +75993,7 @@ function apply(ctx, config = {}) {
         }
       }
       throwIfAllAccountsRateLimited(LOOMY, modelId);
-      const resolved = await ctx.credentials.resolve(credentialRef17(LOOMY.defaultCredentialRef));
+      const resolved = await ctx.credentials.resolve(credentialRef18(LOOMY.defaultCredentialRef));
       if (!resolved) return void 0;
       try {
         return JSON.parse(resolved.value);
@@ -75883,7 +76006,7 @@ function apply(ctx, config = {}) {
       if (accountId !== void 0 && entry === void 0) throw new Error("loomy: account no longer exists");
       if (entry) await loomy.refreshAccountCredential(entry.credentialRef, pool, entry.id);
       else await loomy.refresh();
-      const resolved = await ctx.credentials.resolve(credentialRef17(entry?.credentialRef ?? LOOMY.defaultCredentialRef));
+      const resolved = await ctx.credentials.resolve(credentialRef18(entry?.credentialRef ?? LOOMY.defaultCredentialRef));
       if (!resolved) throw new Error("loomy: credential no longer exists");
       return JSON.parse(resolved.value);
     },
@@ -75905,7 +76028,7 @@ function apply(ctx, config = {}) {
     // 失败时返回空数组，由适配器回退兜底表。
     fetchRemoteModels: async () => {
       const available2 = await pool.getAvailableAccount(LOOMY.id, "");
-      const resolved = available2 !== null && available2 !== void 0 ? { value: JSON.stringify(available2.credential) } : await ctx.credentials.resolve(credentialRef17(LOOMY.defaultCredentialRef));
+      const resolved = available2 !== null && available2 !== void 0 ? { value: JSON.stringify(available2.credential) } : await ctx.credentials.resolve(credentialRef18(LOOMY.defaultCredentialRef));
       if (resolved === void 0) return [];
       let credential;
       try {
@@ -75929,7 +76052,7 @@ function apply(ctx, config = {}) {
   const raccoonAdapter = registerRaccoonLlm(ctx, {
     // 与上方同因：出口层全渠道指纹清洗兜底（见 qoder 处完整说明）。
     fetchImpl: network.fetch,
-    credentialRef: credentialRef17(RACCOON.defaultCredentialRef),
+    credentialRef: credentialRef18(RACCOON.defaultCredentialRef),
     resolveCredential: async (modelId) => {
       const available2 = await pool.getAvailableAccount(RACCOON.id, modelId ?? "");
       if (available2) {
@@ -75937,7 +76060,7 @@ function apply(ctx, config = {}) {
         return available2.credential;
       }
       throwIfAllAccountsRateLimited(RACCOON, modelId);
-      const resolved = await ctx.credentials.resolve(credentialRef17(RACCOON.defaultCredentialRef));
+      const resolved = await ctx.credentials.resolve(credentialRef18(RACCOON.defaultCredentialRef));
       if (!resolved) return void 0;
       try {
         return JSON.parse(resolved.value);
@@ -75950,7 +76073,7 @@ function apply(ctx, config = {}) {
       if (accountId !== void 0 && entry === void 0) throw new Error("raccoon: account no longer exists");
       if (entry) await raccoon.refreshAccountCredential(entry.credentialRef, pool, entry.id);
       else await raccoon.refresh();
-      const resolved = await ctx.credentials.resolve(credentialRef17(entry?.credentialRef ?? RACCOON.defaultCredentialRef));
+      const resolved = await ctx.credentials.resolve(credentialRef18(entry?.credentialRef ?? RACCOON.defaultCredentialRef));
       if (!resolved) throw new Error("raccoon: credential no longer exists");
       return JSON.parse(resolved.value);
     },
@@ -75976,14 +76099,14 @@ function apply(ctx, config = {}) {
   const minimaxAdapter = registerMinimaxLlm(ctx, {
     // 与上方同因：出口层全渠道指纹清洗兜底（见 qoder 处完整说明）。
     fetchImpl: network.fetch,
-    credentialRef: credentialRef17(MINIMAX.defaultCredentialRef),
+    credentialRef: credentialRef18(MINIMAX.defaultCredentialRef),
     resolveCredential: async (modelId) => {
       const available2 = await pool.getAvailableAccount(MINIMAX.id, modelId ?? "");
       if (available2) {
         reportLedgerAccount(MINIMAX.id, available2.entry.id);
         return available2.credential;
       }
-      const resolved = await ctx.credentials.resolve(credentialRef17(MINIMAX.defaultCredentialRef));
+      const resolved = await ctx.credentials.resolve(credentialRef18(MINIMAX.defaultCredentialRef));
       if (!resolved) return void 0;
       try {
         return JSON.parse(resolved.value);
@@ -76026,14 +76149,14 @@ function apply(ctx, config = {}) {
   const antigravityAdapter = registerAntigravityLlm(ctx, {
     fetchImpl: network.fetch,
     projectFetcher: network.fetch,
-    credentialRef: credentialRef17(ANTIGRAVITY.defaultCredentialRef),
+    credentialRef: credentialRef18(ANTIGRAVITY.defaultCredentialRef),
     resolveCredential: async (modelId) => {
       const available2 = await pool.getAvailableAccount(ANTIGRAVITY.id, modelId ?? "");
       if (available2) {
         reportLedgerAccount(ANTIGRAVITY.id, available2.entry.id);
         return available2.credential;
       }
-      const resolved = await ctx.credentials.resolve(credentialRef17(ANTIGRAVITY.defaultCredentialRef));
+      const resolved = await ctx.credentials.resolve(credentialRef18(ANTIGRAVITY.defaultCredentialRef));
       if (!resolved) return void 0;
       try {
         return JSON.parse(resolved.value);
@@ -76068,8 +76191,8 @@ function apply(ctx, config = {}) {
     projectCache: antigravityProjectCache,
     persistProject: async (value) => {
       const available2 = await pool.getAvailableAccount(ANTIGRAVITY.id, "");
-      const ref = available2 ? available2.entry.credentialRef : credentialRef17(ANTIGRAVITY.defaultCredentialRef);
-      await ctx.credentials.set(credentialRef17(ref), value);
+      const ref = available2 ? available2.entry.credentialRef : credentialRef18(ANTIGRAVITY.defaultCredentialRef);
+      await ctx.credentials.set(credentialRef18(ref), value);
     },
     ...ctx.logger === void 0 ? {} : { logger: ctx.logger }
   });
@@ -76109,7 +76232,7 @@ function apply(ctx, config = {}) {
   const zcodeAdapter = registerZcodeLlm(ctx, {
     // 与上方同因：出口层全渠道指纹清洗兜底（见 qoder 处完整说明）。
     fetchImpl: network.fetch,
-    credentialRef: credentialRef17(ZCODE.defaultCredentialRef),
+    credentialRef: credentialRef18(ZCODE.defaultCredentialRef),
     resolveCredential: async (modelId) => {
       const available2 = await pool.getAvailableAccount(ZCODE.id, modelId ?? "");
       if (available2) {
@@ -76142,7 +76265,7 @@ function apply(ctx, config = {}) {
       for (const entry of entries) {
         if (entry.enabled === false) continue;
         try {
-          const resolved = await ctx.credentials.resolve(credentialRef17(entry.credentialRef));
+          const resolved = await ctx.credentials.resolve(credentialRef18(entry.credentialRef));
           if (resolved === void 0) continue;
           const parsed = JSON.parse(resolved.value);
           if (typeof parsed?.zcode_jwt === "string" && parsed.zcode_jwt !== "") credentials.push(parsed);
@@ -76314,7 +76437,7 @@ function apply(ctx, config = {}) {
       if (entry.refreshable === false) continue;
       let credential;
       try {
-        const resolved = await ctx.credentials.resolve(credentialRef17(entry.credentialRef));
+        const resolved = await ctx.credentials.resolve(credentialRef18(entry.credentialRef));
         if (resolved === void 0) continue;
         credential = JSON.parse(resolved.value);
       } catch {
@@ -76331,7 +76454,7 @@ function apply(ctx, config = {}) {
         continue;
       }
       try {
-        await ctx.credentials.set(credentialRef17(entry.credentialRef), JSON.stringify(next));
+        await ctx.credentials.set(credentialRef18(entry.credentialRef), JSON.stringify(next));
       } catch (error) {
         ctx.logger?.error?.(
           `[channel-pack] ${providerId} \u8D26\u53F7 ${entry.id} \u7EED\u671F\u5DF2\u6210\u529F\u4F46**\u843D\u76D8\u5931\u8D25**\uFF08\u65E7 refresh_token \u5DF2\u88AB\u4E0A\u6E38\u6D88\u8D39\uFF0C\u9700\u91CD\u65B0\u767B\u5F55\uFF09: ${String(error)}`
@@ -76445,7 +76568,7 @@ function apply(ctx, config = {}) {
       fetchImpl: network.fetch,
       identitySlots: async () => listIdentitySlots(
         await Promise.all(pool.listAccountsByProvider(OPENCODE.id).map(async (entry) => {
-          const resolved = await ctx.credentials.resolve(credentialRef17(entry.credentialRef)).catch(() => void 0);
+          const resolved = await ctx.credentials.resolve(credentialRef18(entry.credentialRef)).catch(() => void 0);
           let parsed = {};
           if (resolved !== void 0) {
             try {
@@ -76498,7 +76621,7 @@ function apply(ctx, config = {}) {
     });
     void ensureDefaultAnonymousSlot(
       (entry) => pool.addAccount(entry),
-      (refName, value) => ctx.credentials.set(credentialRef17(refName), value),
+      (refName, value) => ctx.credentials.set(credentialRef18(refName), value),
       () => pool.listAccountsByProvider(OPENCODE.id),
       // ⚠️ 判据是「池里有没有匿名条目」而不是「有没有账号」：用户若主动
       // 删光了匿名通道，那是明确选择，不该每次启动又塞回来（删除会像失灵）。
@@ -76612,6 +76735,26 @@ function apply(ctx, config = {}) {
     // 已注册渠道」「provider 开关」等既有机制纠缠。面板的模型清单直接读
     // `customEndpoints.list`（store 是唯一权威），适配器表只服务 ctx.llm 路由。
   };
+  ctx.effect(() => {
+    let handle;
+    let disposed = false;
+    const home = resolveChannelPackHome(ctx);
+    if (home !== void 0) {
+      void startWorkbuddyDaemon(ctx, pool, home).then((started) => {
+        if (disposed) {
+          started?.stop();
+          return;
+        }
+        handle = started;
+      }).catch((error) => {
+        ctx.logger?.warn?.(`[channel-pack] WorkBuddy \u4EFB\u52A1\u770B\u677F\u542F\u52A8\u5931\u8D25\uFF1A${String(error)}`);
+      });
+    }
+    return () => {
+      disposed = true;
+      handle?.stop();
+    };
+  });
   ctx.effect(() => () => {
     void antigravitySigStore.flush().catch(() => {
     });

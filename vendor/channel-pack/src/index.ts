@@ -34,6 +34,7 @@ import { AccountPool, allAccountsRateLimitedForModel, availableModelsForChannel 
 import { hasLegacyNamespaceRegistration, settingsOf, suppressAutoSettingsPage } from './settings-compat.js'
 import type { ImageRequestTarget } from './image-budget.js'
 import { buildRaccoonNickname, registerChannelPackRpc } from './channel-pack-rpc.js'
+import { startWorkbuddyDaemon } from './workbuddy-daemon.js'
 import { CODEBUDDY, WORKBUDDY, type BuddyProduct } from './product.js'
 import { mountOpenAiGateway } from './openai-gateway/index.js'
 import { installLoopResume } from './loop-recovery.js'
@@ -2615,6 +2616,34 @@ const zcodeAdapter = registerZcodeLlm(ctx, {
   // 插件卸载前把签名缓存落盘：`stream()` 每次结束都 flush，但用户可能
   // 直接关掉 DSH 而上一轮的 flush 还在排队 —— 落一次盘几乎零成本，
   // 丢的却是「下一轮工具调用能不能带上签名」。
+
+  /**
+   * WorkBuddy 任务看板（vendored magpie 插件的 daemon，自带打卡网页）。
+   *
+   * 用户要求「完整抄那个插件：功能 + UI + 同一个端口 4390，监听 0.0.0.0」。
+   * 这里跟随宿主生命周期起停；**起不来绝不抛**（任务看板是非关键路径，不能因为
+   * 端口被占用就让整个插件加载失败）。
+   */
+  ctx.effect(() => {
+    let handle: { stop(): void } | undefined
+    let disposed = false
+    const home = resolveChannelPackHome(ctx)
+    if (home !== undefined) {
+      void startWorkbuddyDaemon(ctx, pool, home)
+        .then((started) => {
+          // 宿主可能在 await 期间就卸载了：此时立刻收掉，避免留下孤儿进程。
+          if (disposed) { started?.stop(); return }
+          handle = started
+        })
+        .catch((error: unknown) => {
+          ctx.logger?.warn?.(`[channel-pack] WorkBuddy 任务看板启动失败：${String(error)}`)
+        })
+    }
+    return () => {
+      disposed = true
+      handle?.stop()
+    }
+  })
   ctx.effect(() => () => { void antigravitySigStore.flush().catch(() => {}) })
 
   registerChannelPackRpc(ctx, pool, service, buddy, workbuddy, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, antigravity, qwenwork, modelAdapters, {
