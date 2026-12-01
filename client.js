@@ -1043,8 +1043,6 @@ window.__ModuleLoader__.load({
         'routing.unpickModel': 'Click again to remove from the chain',
         'routing.picked': 'Added',
         'routing.channel.combo': 'Chain',
-        'custom.empty': 'No custom endpoints yet. Enter a base URL and an API key to wire your own upstream into this plugin\'s routing.',
-        'custom.deleteWarn': 'Deleting takes effect immediately: the endpoint\'s model IDs leave routing and clients referencing them get errors.',
         'gw.clientsTitle': 'Connect a client',
         'gw.clientsHint': 'How the free lane\'s forward port (enabled under "Local forward" on the Free models page) plugs into each client: addresses and keys below are generated from the port that actually bound and the real key.',
         'gw.clientsOff': 'The forward port is off',

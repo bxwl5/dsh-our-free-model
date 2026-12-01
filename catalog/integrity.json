@@ -29,8 +29,8 @@
     },
     {
       "path": "client.js",
-      "size": 532306,
-      "sha256": "df7c917726dc1abd507451d7b7d80ebc7af79ce4725838ae8331e2d662aceda5"
+      "size": 482026,
+      "sha256": "59234b092ed6b12669c8f2c9a499b2a6e5d4178cea968a413967f4f7f4c55c6c"
     },
     {
       "path": "cordis.patch.yml",
@@ -59,8 +59,8 @@
     },
     {
       "path": "package.json",
-      "size": 2925,
-      "sha256": "10c88e4ce46b18b291e41b80b404083a40a9eeeff95759955507d0e26c529a4d"
+      "size": 2895,
+      "sha256": "ff0593250b4f130df3df54152260b40c2f4c53d27323acbf7c7ae13db2273298"
     },
     {
       "path": "src/adapter.js",
@@ -344,213 +344,13 @@
     },
     {
       "path": "vendor/channel-pack/pack.js",
-      "size": 3262809,
-      "sha256": "fabdd00047b63166223aec34411216735b285f02f8af100acc1071da2349f128"
+      "size": 3062371,
+      "sha256": "e728747fee9943718572d7349777184ff9fc1f88d724254a7e271a7790bcc216"
     },
     {
       "path": "vendor/channel-pack/qoder-auth-wasm.wasm",
       "size": 298606,
       "sha256": "6419471effa631519def7797d76d7ede38b9fcfa9a83c2148c8ef5d43355b43d"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/.bun-tag",
-      "size": 37,
-      "sha256": "1689e3ab78aaa1c5adb0db42cbb875e27423cd84f2b137eff01b8b650a7a8b56"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/.gitignore",
-      "size": 385,
-      "sha256": "0ce5647b476f08eeda9fe586ae5b0702b693f4baf43a262bdbcbca4dab192c3d"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/CHANGELOG.md",
-      "size": 46799,
-      "sha256": "5bbff0cd4e32f7a65b120565d8d20a946fd97b3f996657d6d14d552d5c39050e"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/LICENSE",
-      "size": 1092,
-      "sha256": "e21d7a030a562f603ae367e62c5fd31557d2902f5e17372d07f8c83fafb3a9de"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/README.md",
-      "size": 31513,
-      "sha256": "3275f9a1c7984ea5ef79f7e503fb70837d96506234dac12cd99ab31bec0833d9"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/daemon.mjs",
-      "size": 206768,
-      "sha256": "9511653a153f31a0e266e1881902afcfe3ef4dbecaa6abe8c1f7fb1a62b88ad3"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/dashboard/app.js",
-      "size": 278949,
-      "sha256": "188d137e32070532f193fb0443a05930730cbfa6c08e0f6edc9f8d156e23988a"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/dashboard/cat-runner.js",
-      "size": 32856,
-      "sha256": "e8a02a8f610b9b1f1197315d1c3a1aa76a8142cfe3ca7f6558456c47abbc2f4c"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/dashboard/index.html",
-      "size": 29203,
-      "sha256": "5f28c69aead6cd4832f6ee16c1afbc1c4e1688a4426b1024bc00b310054e2c6e"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/dashboard/logo-mark.png",
-      "size": 57578,
-      "sha256": "efb80dc1ae68bb74434863e3c21d8878eb2ae7f3114ad3405366a20859bcc09b"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/dashboard/style.css",
-      "size": 72611,
-      "sha256": "5bb629adc2d6b6c8170890d0b36e2c1f746d1de9902329772c308041bb9d0878"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/docs/CONTRACT.md",
-      "size": 154165,
-      "sha256": "376b2ab043d3b28526f63c754a56283be21f05533157a8675e09aecb9f04c4eb"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/docs/images/dashboard.jpg",
-      "size": 57406,
-      "sha256": "d12604df71b8f2e92861f750f4564f8ea7b0c43a20fe249ab7e3bbb0e1f60421"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/docs/images/entry-card.jpg",
-      "size": 53245,
-      "sha256": "53a4127a2eb1f5c42548e710e97b3b3a416231e0845d700026c1d1b8c6bb11a4"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/engine/accountio.mjs",
-      "size": 28218,
-      "sha256": "8d4414d04b7a0309b746dbf8a7ca56fd4e59c9afa7d5833ef2c303ed24eb0b57"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/engine/buddy.mjs",
-      "size": 18581,
-      "sha256": "561bd80eb5bdd7a973f9495e9846f13ecae2f184ba80f985d98c4125c00e7b16"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/engine/campaign.mjs",
-      "size": 46489,
-      "sha256": "e529353d167d880bca74122e6c8f125639d6421b9f403cbd3edd445bb2bb65da"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/engine/constants.mjs",
-      "size": 16857,
-      "sha256": "c68c05685e7ac5382aa6690362e928bd52dfa8cc0ef178ac22cf86ace6bf1de1"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/engine/credits.mjs",
-      "size": 13474,
-      "sha256": "a21b81260ebed8d2594eace4586f8a86b6ee6f7cd66afdffa0c64c0214eb359c"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/engine/daily.mjs",
-      "size": 3069,
-      "sha256": "d02600618c5a82c8220134b03b1df8779a4bd12b026fa5e98794a99d6c92bb6b"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/engine/fingerprint.mjs",
-      "size": 2030,
-      "sha256": "c64cab76f99521e9f7b1883241cbce0f5c16765eb32a9b7d0039e5da457be7d9"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/engine/identity.mjs",
-      "size": 7960,
-      "sha256": "832bb48cd95ff214bbd12471da689369fd9aac639ed223489735635da1a20b0e"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/engine/miniprogram.mjs",
-      "size": 23391,
-      "sha256": "6a3d7decab7489fc2e1a19e42f01eb3c693595cdecaf9f2d3b94626a2f967f16"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/engine/runner.mjs",
-      "size": 25611,
-      "sha256": "cf6f9615aa092e42e5469f91a8385998a1e9ef33d02088b899523ed3f0b7b5e0"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/engine/schedule.mjs",
-      "size": 4528,
-      "sha256": "91d0e09c6ffb3a8a2034f583361fda08f46f011932dfe7ba8363430bf4860547"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/engine/store.mjs",
-      "size": 14840,
-      "sha256": "5da79893ea4e51c56456b898ad60ef59d26ebf59c4b53bd7e5663d6cff2bd14d"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/engine/streak.mjs",
-      "size": 34117,
-      "sha256": "2334567a31d87f8a2f30f694c921fc4b30b2d3839185b92c665449450f6a1f28"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/engine/taskkind.mjs",
-      "size": 9381,
-      "sha256": "e0c239ecb2178396e0bb302df278327c65a1dd522d449cd2c07c89d248d3fc89"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/engine/tasks.mjs",
-      "size": 65267,
-      "sha256": "52cba3d16218f7fcaa627b80aed86d7272453298ca0eb6ce66bd55eddfe3db10"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/engine/travel.mjs",
-      "size": 19427,
-      "sha256": "d802e7e56885c0dbdf4e5927ae78bedadfbeeffd34eeb2954103d87eaaf9da5e"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/engine/upstream.mjs",
-      "size": 24113,
-      "sha256": "3f09c401a3986ff169b7123810e6de610c1fbedc798f3f8e2ae7f72c1267ddf9"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/engine/usage.mjs",
-      "size": 15452,
-      "sha256": "9a5750d00a0713de2bdbd317ad63ce724890b1c1c7895898b1f033b08a1a3b5d"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/index.mjs",
-      "size": 33856,
-      "sha256": "452e953837aa71b9f3a9239a3a030d9671cb350376bf3fa58bf5460e885650aa"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/install.md",
-      "size": 9430,
-      "sha256": "eef1a23821cc26f8535f05c296c57cd43a229969a55725e72f38f72294edbefe"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/lifecycle.mjs",
-      "size": 18735,
-      "sha256": "624ee5dcaf0d83011ac4cf9a05b21bfccd66d2ad5b162d9d943209ce7f5d473b"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/package.json",
-      "size": 23826,
-      "sha256": "134d4746808052119b3049c1a1aa44417da9b9cd8ce8ed2fef6ff6b746b2b1c2"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/page/app.js",
-      "size": 12602,
-      "sha256": "863ee07a8eddeb7a0e244969c818892a7ea6d271d4f07994bc4b537042ebf0b4"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/page/index.html",
-      "size": 8377,
-      "sha256": "53595dda66127d5998abebb4e1cfbd0f78f439e89d1f163865187ca9914ee115"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/page/logo-mark.png",
-      "size": 57578,
-      "sha256": "efb80dc1ae68bb74434863e3c21d8878eb2ae7f3114ad3405366a20859bcc09b"
-    },
-    {
-      "path": "vendor/workbuddy-tasks/page/style.css",
-      "size": 12692,
-      "sha256": "1765fae8451d9692f9a95db9c94d654a2a7338fb2a6bbfd8db9b4b7b9669efc9"
     }
   ]
 }
