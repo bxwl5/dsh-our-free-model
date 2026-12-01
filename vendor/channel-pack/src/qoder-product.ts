@@ -310,6 +310,15 @@ export interface QoderProduct {
   walletsPath?: string
   /** 是否有签到/活动端点。缺省 true；千问办公为 false（上游没有）。 */
   checkinEnabled?: boolean
+  /**
+   * 授权 URL 里的 `redirect_uri`（缺省不带这两个参数）。
+   *
+   * ⚠️ 千问办公**必须带** `qwenwork-cn://`：官方桌面客户端在
+   * `/device/selectAccounts` 上带这个自定义 scheme 完成回跳。漏掉的症状是
+   * 「授权页打开了，但点授权后没有回到设备码确认」—— 用户实测过。
+   */
+  redirectUri?: string
+
   /** 默认凭据 ref（无账号池时的单凭据回退）。 */
   defaultCredentialRef: string
   /**
@@ -732,6 +741,7 @@ export const QWENWORK: QoderProduct = {
   userInfoPath: '/api/v1/adapter/user/account-context?include=user,plan,quota',
   walletsPath: '/api/v1/adapter/user/wallets',
   checkinEnabled: false,
+  redirectUri: 'qwenwork-cn://',
   fallbackModels: QWENWORK_FALLBACK_MODELS,
 }
 

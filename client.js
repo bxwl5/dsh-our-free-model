@@ -199,6 +199,41 @@ window.__ModuleLoader__.load({
         'reload.failed': '热重载失败：{reason}',
         'nav.tab.free': '免费模型',
         'nav.tab.channels': '渠道接入',
+        'nav.tab.tasks': 'WorkBuddy 任务',
+        'tasks.title': 'WorkBuddy 任务',
+        'tasks.sub': '连签与猫猫旅行自动化：复用已登录的 WorkBuddy 国内版账号，默认不排程、命中风控立即冻结。',
+        'tasks.settings': '设置',
+        'tasks.settingsHint': '自动化有真实副作用（会打上游接口），所以默认关闭；开了也只在允许的小时内跑。',
+        'tasks.scheduler': '开启排程',
+        'tasks.schedulerOn': '排程开',
+        'tasks.schedulerOff': '排程关',
+        'tasks.schedulerHint': '排程由宿主按小时触发；关闭时只能手动点「立即执行」。',
+        'tasks.legs': '任务腿',
+        'tasks.leg.streak': '连签管家',
+        'tasks.leg.travel': '猫猫旅行',
+        'tasks.leg.growth': '成长任务',
+        'tasks.leg.mp': '小程序链',
+        'tasks.leg.campaign': '运营活动',
+        'tasks.leg.night': '夜猫子',
+        'tasks.leg.buddy': 'Buddy 盲盒',
+        'tasks.notYet': '未实现',
+        'tasks.hours': '允许的小时（北京时间）',
+        'tasks.hoursHint': '逗号分隔的 0-23；留空=不限。',
+        'tasks.gap': '调用间隔（毫秒）',
+        'tasks.gapHint': '两次上游调用的最小间隔，硬下限 {min}ms（只能调得更保守）。',
+        'tasks.run': '立即执行',
+        'tasks.running': '执行中…',
+        'tasks.runHint': '按已勾选的任务腿串行执行；命中风控会立刻冻结该账号并停止后续腿。',
+        'tasks.accounts': '账号',
+        'tasks.accountsHint': '只显示 WorkBuddy 国内版（workbuddy）账号；冻结后需要手动解冻。',
+        'tasks.noAccounts': '还没有 WorkBuddy 国内版账号，先去「渠道」页登录。',
+        'tasks.frozen': '已冻结',
+        'tasks.ready': '可用',
+        'tasks.unfreeze': '解冻',
+        'tasks.never': '从未执行',
+        'tasks.logs': '执行日志',
+        'tasks.logsHint': '最近 50 条；成功/失败都在这里。',
+        'tasks.noLogs': '还没有执行记录。',
         'nav.tab.custom': '自定义接入',
         'free.title': '免费模型',
         'free.sub': '免登录、免 Key、免配置：模型清单跟随上游刷新，可用性由这台机器实测。',
@@ -776,6 +811,41 @@ window.__ModuleLoader__.load({
         'reload.failed': 'Hot reload failed: {reason}',
         'nav.tab.free': 'Free models',
         'nav.tab.channels': 'Channels',
+        'nav.tab.tasks': 'WorkBuddy tasks',
+        'tasks.title': 'WorkBuddy tasks',
+        'tasks.sub': 'Streak and cat-travel automation on top of your signed-in WorkBuddy (CN) accounts. Off by default; freezes an account the moment upstream rate-limits it.',
+        'tasks.settings': 'Settings',
+        'tasks.settingsHint': 'These tasks really call upstream, so scheduling is off until you turn it on.',
+        'tasks.scheduler': 'Enable scheduler',
+        'tasks.schedulerOn': 'scheduler on',
+        'tasks.schedulerOff': 'scheduler off',
+        'tasks.schedulerHint': 'Runs on the allowed hours only; leave it off to run manually.',
+        'tasks.legs': 'Legs',
+        'tasks.leg.streak': 'Streak steward',
+        'tasks.leg.travel': 'Cat travel',
+        'tasks.leg.growth': 'Growth tasks',
+        'tasks.leg.mp': 'Mini-program chain',
+        'tasks.leg.campaign': 'Campaigns',
+        'tasks.leg.night': 'Night owl',
+        'tasks.leg.buddy': 'Buddy loot boxes',
+        'tasks.notYet': 'not yet',
+        'tasks.hours': 'Allowed hours (UTC+8)',
+        'tasks.hoursHint': 'Comma-separated 0-23; empty means any hour.',
+        'tasks.gap': 'Call gap (ms)',
+        'tasks.gapHint': 'Minimum gap between upstream calls; hard floor {min}ms.',
+        'tasks.run': 'Run now',
+        'tasks.running': 'Running…',
+        'tasks.runHint': 'Runs the selected legs serially; a rate-limit freezes the account immediately.',
+        'tasks.accounts': 'Accounts',
+        'tasks.accountsHint': 'WorkBuddy (CN) accounts only; a frozen account needs a manual unfreeze.',
+        'tasks.noAccounts': 'No WorkBuddy (CN) account yet — sign in from the Channels page.',
+        'tasks.frozen': 'frozen',
+        'tasks.ready': 'ready',
+        'tasks.unfreeze': 'Unfreeze',
+        'tasks.never': 'never run',
+        'tasks.logs': 'Run log',
+        'tasks.logsHint': 'Last 50 entries.',
+        'tasks.noLogs': 'Nothing has run yet.',
         'nav.tab.custom': 'Custom access',
         'free.title': 'Free models',
         'free.sub': 'No login, no key, no setup: the roster follows upstream, availability is measured from this machine.',
@@ -4586,6 +4656,183 @@ window.__ModuleLoader__.load({
      * 接口是**手填 baseUrl + Key**，两者心智不同；上游原版的自定义接入也是
      * 单开一页。独立页还能放自己的说明与统计，不必挤在 15 张卡片下面。
      */
+    /**
+     * WorkBuddy 任务自动化（独立页）。
+     *
+     * 为什么单独一页而不是塞进「每日自动签到」：两者语义完全不同 —— 签到是
+     * 「每北京日一次、幂等、秒级」；任务是「批量、串行、带节流与 403 冻结」，
+     * 长任务会把签到拖成不可靠路径，且冻结逻辑会误伤签到。
+     *
+     * 页面只做三件事：看状态、改设置、按一下跑一轮。所有真实动作都要经过
+     * `workbuddy.tasks.run`（页面挂载时只读 `status`，绝不让「打开页面」变成打上游）。
+     */
+    function TasksPage(props) {
+      const { t, ctx } = props
+      const { available, rpc } = useChannelRpc(ctx)
+      const [state, setState] = useState(undefined)
+      const [busy, setBusy] = useState('')
+      const [error, setError] = useState('')
+      const [hoursText, setHoursText] = useState('')
+      const [gapText, setGapText] = useState('')
+
+      const load = useCallback(async () => {
+        if (!available) return
+        try {
+          const value = await rpc('workbuddy.tasks.status', {}, RPC_TIMEOUT.probe)
+          setState(value)
+          setHoursText(prev => prev !== '' ? prev : (value?.settings?.legs ?? [])
+            .map(leg => (value?.settings?.hours?.[leg] ?? []).join(','))
+            .filter(text => text !== '').join(' | '))
+          setGapText(prev => prev !== '' ? prev : String(value?.settings?.gapMs ?? ''))
+          setError('')
+        } catch (err) {
+          setError(String(err?.message ?? err))
+        }
+      }, [available, rpc])
+      useEffect(() => { void load() }, [load])
+
+      const settings = state?.settings ?? {}
+      const legs = state?.legs ?? []
+      const implemented = state?.implementedLegs ?? []
+      // ⚠️ 用静态映射而不是 `t('tasks.leg.' + leg)`：i18n 检查器按静态调用点判断
+      // 「键是否被使用」，拼接出来的键会被判成未使用（client-lint 会红）。
+      const LEG_LABELS = {
+        streak: t('tasks.leg.streak'),
+        travel: t('tasks.leg.travel'),
+        growth: t('tasks.leg.growth'),
+        mp: t('tasks.leg.mp'),
+        campaign: t('tasks.leg.campaign'),
+        night: t('tasks.leg.night'),
+        buddy: t('tasks.leg.buddy'),
+      }
+      const accounts = state?.accounts ?? []
+      const logs = state?.logs ?? []
+
+      const save = async patch => {
+        setBusy('save'); setError('')
+        try {
+          // hours 的输入框对**所有已启用腿**共用一份（面板上只给一个框，够用且少歧义）
+          const hours = {}
+          const parsed = hoursText.split(/[,\s]+/).map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 23)
+          for (const leg of patch?.legs ?? settings.legs ?? []) hours[leg] = parsed
+          await rpc('workbuddy.tasks.save', { settings: { ...settings, ...patch, hours: { ...settings.hours, ...hours } } }, RPC_TIMEOUT.write)
+          await load()
+        } catch (err) { setError(String(err?.message ?? err)) } finally { setBusy('') }
+      }
+      const saveGap = async () => {
+        const gap = Number(gapText)
+        if (!Number.isFinite(gap)) return
+        await save({ gapMs: Math.max(1000, Math.trunc(gap)) })
+      }
+      const run = async () => {
+        setBusy('run'); setError('')
+        try {
+          const value = await rpc('workbuddy.tasks.run', {}, RPC_TIMEOUT.heavy)
+          setState(prev => prev === undefined ? prev : { ...prev, logs: [...(prev.logs ?? []), ...(value?.summaries ?? []).flatMap(summary =>
+            summary.legs.map(leg => ({ at: Date.now(), accountId: summary.accountId, leg: leg.leg, ok: leg.ok, message: leg.message })))].slice(-50) })
+          await load()
+        } catch (err) { setError(String(err?.message ?? err)) } finally { setBusy('') }
+      }
+      const setFrozen = async (accountId, frozen) => {
+        setBusy(accountId)
+        try { await rpc('workbuddy.tasks.setFrozen', { accountId, frozen }, RPC_TIMEOUT.write); await load() }
+        catch (err) { setError(String(err?.message ?? err)) } finally { setBusy('') }
+      }
+
+      const logLines = logs.slice(-30).map((row, index) => h('div', {
+        key: `${row.at}-${index}`,
+        style: { opacity: row.ok === false ? 0.75 : 1 },
+      }, `${new Date(row.at).toLocaleTimeString()} [${row.accountId}] ${row.leg} ${row.ok ? '✅' : '❌'} ${row.message}`))
+
+      if (!available) return h('div', { className: 'ofm_page' },
+        h('div', { className: 'ofm_callout' }, t('chan.rpc.unavailable')))
+
+      return h('div', { className: 'ofm_page' },
+        h('header', { className: 'ofm_hero ofm_glass' },
+          h('div', { className: 'ofm_pagehead' },
+            h('div', { className: 'ofm_pagetitle ofm_pagetitle_chan' },
+              h('h2', null, t('tasks.title')),
+              h('div', { className: 'ofm_subrow' },
+                h('p', { className: 'ofm_pagesub' }, t('tasks.sub')),
+                h('div', { className: 'ofm_subpills' },
+                  h(Chip, { strong: true, tone: settings.scheduler === true ? 'ok' : 'warn' },
+                    settings.scheduler === true ? t('tasks.schedulerOn') : t('tasks.schedulerOff'))))))),
+          h(Btn, { onClick: () => { void load() } }, t('dash.refresh'))),
+
+        error !== '' ? h('div', { className: 'ofm_callout ofm_error' }, h('div', null, error)) : null,
+
+        h(Section, { title: t('tasks.settings'), hint: t('tasks.settingsHint') },
+          h('div', { className: 'ofm_panel' },
+            h('div', { className: 'ofm_row' },
+              h('label', { className: 'ofm_row', style: { gap: 8, alignItems: 'center' } },
+                h('input', {
+                  type: 'checkbox', checked: settings.scheduler === true,
+                  onChange: () => { void save({ scheduler: settings.scheduler !== true }) },
+                }),
+                h('span', null, t('tasks.scheduler'))),
+              h('span', { className: 'ofm_note' }, t('tasks.schedulerHint'))),
+            h('div', { className: 'ofm_paneltitle' }, t('tasks.legs')),
+            h('div', { className: 'ofm_row' },
+              legs.map(leg => h('label', { key: leg, className: 'ofm_row', style: { gap: 6, alignItems: 'center', opacity: implemented.includes(leg) ? 1 : 0.5 } },
+                h('input', {
+                  type: 'checkbox',
+                  disabled: !implemented.includes(leg),
+                  checked: (settings.legs ?? []).includes(leg),
+                  onChange: () => {
+                    const next = new Set(settings.legs ?? [])
+                    if (next.has(leg)) next.delete(leg); else next.add(leg)
+                    void save({ legs: [...next] })
+                  },
+                }),
+                h('span', null, LEG_LABELS[leg] ?? leg),
+                implemented.includes(leg) ? null : h('span', { className: 'ofm_tag' }, t('tasks.notYet'))))),
+            h('div', { className: 'ofm_row' },
+              h('div', { className: 'ofm_field' },
+                h('span', null, t('tasks.hours')),
+                h('input', {
+                  className: 'ofm_input', value: hoursText, placeholder: '9,12,20',
+                  onChange: event => setHoursText(event.target.value),
+                  onBlur: () => { void save({}) },
+                }),
+                h('span', { className: 'ofm_sec_hint' }, t('tasks.hoursHint'))),
+              h('div', { className: 'ofm_field' },
+                h('span', null, t('tasks.gap')),
+                h('input', {
+                  className: 'ofm_input', type: 'number', min: 1000, step: 100, value: gapText,
+                  onChange: event => setGapText(event.target.value),
+                  onBlur: () => { void saveGap() },
+                }),
+                h('span', { className: 'ofm_sec_hint' }, t('tasks.gapHint').replace('{min}', String(state?.minGapMs ?? 1000))))),
+            h('div', { className: 'ofm_row' },
+              h(Btn, { kind: 'primary', disabled: busy !== '', onClick: () => { void run() } },
+                busy === 'run' ? t('tasks.running') : t('tasks.run')),
+              h('span', { className: 'ofm_note' }, t('tasks.runHint'))))),
+
+        h(Section, { title: t('tasks.accounts'), hint: t('tasks.accountsHint') },
+          accounts.length === 0
+            ? h('p', { className: 'ofm_note' }, t('tasks.noAccounts'))
+            : h('div', { className: 'ofm_grid' }, accounts.map(account => h('div', { key: account.id, className: 'ofm_card ofm_rise' },
+              h('div', { className: 'ofm_cardhead' },
+                h('span', { className: 'ofm_cardname', title: account.id }, account.nickname || account.id),
+                h(Chip, { tone: account.frozen === true ? 'err' : 'ok' },
+                  account.frozen === true ? t('tasks.frozen') : t('tasks.ready'))),
+              h('div', { className: 'ofm_metrics' },
+                h('span', null, account.lastRunAt ? new Date(account.lastRunAt).toLocaleString() : t('tasks.never')),
+                h('span', null, account.lastResult || '—')),
+              account.frozen === true
+                ? h('div', { className: 'ofm_row' },
+                  h('span', { className: 'ofm_note' }, account.frozenReason || ''),
+                  h(Btn, { kind: 'ghost', disabled: busy !== '', onClick: () => { void setFrozen(account.id, false) } }, t('tasks.unfreeze')))
+                : null)))),
+
+        h(Section, { title: t('tasks.logs'), hint: t('tasks.logsHint') },
+          logs.length === 0
+            ? h('p', { className: 'ofm_note' }, t('tasks.noLogs'))
+            : h('div', { className: 'ofm_panel' },
+              h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4, fontFamily: 'ui-monospace, monospace', fontSize: 12 } },
+                logLines)))
+    }
+
     function CustomAccessPage(props) {
       const { t, ctx } = props
       const { available, rpc } = useChannelRpc(ctx)
@@ -6603,6 +6850,7 @@ window.__ModuleLoader__.load({
       const tabs = [
         ['free', t('nav.tab.free'), counts.available ?? 0],
         ['channels', t('nav.tab.channels'), CHANNEL_PROVIDERS.length],
+        ['tasks', t('nav.tab.tasks'), null],
         ['custom', t('nav.tab.custom'), null],
         ['saver', t('nav.tab.saver'), null],
         ['routing', t('nav.tab.routing'), data.catalog.filter(m => m.channel === 'combo').length],
@@ -6624,7 +6872,9 @@ window.__ModuleLoader__.load({
           }, label, num === null ? null : h('span', { className: 'ofm_tabnum' }, String(num))))),
         h('span', { className: 'ofm_navspacer' }))
 
-      const page = tab === 'custom'
+      const page = tab === 'tasks'
+        ? h(TasksPage, { t, ctx })
+        : tab === 'custom'
         ? h(CustomAccessPage, { t, ctx })
         : tab === 'channels'
         ? h(ChannelsPage, { t, ctx, summary })

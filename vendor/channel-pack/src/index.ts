@@ -64,7 +64,7 @@ import { refreshAutoclawCredential } from './autoclaw-sms.js'
 import { AUTOCLAW } from './autoclaw-product.js'
 import { configureDeadModelStore, withDeadModelPruning } from './dead-model-store.js'
 import { registerAdapterIdempotent } from './llm-register-compat.js'
-import { configureModelCatalogCache } from './model-catalog-cache.js'
+import { configureModelCatalogCache, restoreModelCatalog, writeModelCatalogClosingNew } from './model-catalog-cache.js'
 import type { CodeArtsCredential, BuddyCredential } from './types.js'
 import type { QoderCredential } from './qoder.js'
 import type { TraeCredential } from './trae.js'
@@ -972,6 +972,23 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     product: QWENWORK,
     currentAccountId: () => activeQoderAccountId.get(QWENWORK.id),
   })
+
+  /**
+   * 千问办公的**离线兜底目录**。
+   *
+   * 为什么需要单独落一份快照：其他渠道的模型清单都是「登录后拉一次远端、落盘」，
+   * 于是没登录过时 `model.list` 返回空 —— 用户看到的是「这个渠道一个模型都没有」。
+   * 千问办公刚接入、没有任何账号，如果照这条路径走，渠道卡与路由选模型都会是空的。
+   *
+   * 这里在**没有快照时**用产品兜底表写一份（只在缺失时写，绝不覆盖真实拉取结果），
+   * 让面板在没有账号的情况下也能显示 3 个模型。
+   */
+  if (restoreModelCatalog(QWENWORK.id, undefined) === undefined) {
+    // ⚠️ 必须走 `writeModelCatalogClosingNew`（而不是裸 `writeModelCatalog`）：
+    // 后者绕过了「新增模型默认关闭」的收口，渠道测试会直接判红。首次写入时
+    // 该函数不关闭任何条目（基准为空），所以这 3 条会保持可用。
+    writeModelCatalogClosingNew(QWENWORK.id, QWENWORK.fallbackModels, pool)
+  }
 
   // ===== TRAE（字节 TRAE IDE）服务 =====
   // 第六个产品线，协议与前面几者**完全不同**：认证用 ExchangeToken（轮换 refreshToken），

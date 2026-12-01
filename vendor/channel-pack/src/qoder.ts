@@ -114,6 +114,11 @@ export function buildQoderAuthUrl(session: QoderDeviceSession, product: QoderPro
     machine_id: session.machineId,
     client_id: product.clientId,
   })
+  // 产品声明了自定义 scheme 才带：Qoder 两站不带（magpie 同款），
+  // 千问办公必须带 `qwenwork-cn://`，否则授权页不回跳设备码确认。
+  if (product.redirectUri !== undefined && product.redirectUri !== '') {
+    query.set('redirect_uri', product.redirectUri)
+  }
   return `${product.authBase}${QODER_DEVICE_SELECT_PATH}?${query.toString()}`
 }
 

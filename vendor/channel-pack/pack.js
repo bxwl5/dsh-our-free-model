@@ -40425,6 +40425,9 @@ function buildQoderAuthUrl(session, product) {
     machine_id: session.machineId,
     client_id: product.clientId
   });
+  if (product.redirectUri !== void 0 && product.redirectUri !== "") {
+    query.set("redirect_uri", product.redirectUri);
+  }
   return `${product.authBase}${QODER_DEVICE_SELECT_PATH}?${query.toString()}`;
 }
 function buildQoderPollUrl(session, product) {
@@ -41340,6 +41343,7 @@ var QWENWORK = {
   userInfoPath: "/api/v1/adapter/user/account-context?include=user,plan,quota",
   walletsPath: "/api/v1/adapter/user/wallets",
   checkinEnabled: false,
+  redirectUri: "qwenwork-cn://",
   fallbackModels: QWENWORK_FALLBACK_MODELS
 };
 var ALL_QODER_PRODUCTS = [QODER, QODER_CN, QWENWORK];
@@ -75323,6 +75327,9 @@ function apply(ctx, config = {}) {
     product: QWENWORK,
     currentAccountId: () => activeQoderAccountId.get(QWENWORK.id)
   });
+  if (restoreModelCatalog(QWENWORK.id, void 0) === void 0) {
+    writeModelCatalogClosingNew(QWENWORK.id, QWENWORK.fallbackModels, pool);
+  }
   const trae = new TraeAuth(ctx);
   const traeAdapter = registerTraeLlm(ctx, {
     // 与上方同因：出口层全渠道指纹清洗兜底（见 qoder 处完整说明）。

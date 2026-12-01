@@ -102,6 +102,11 @@ try {
     const pollUrl = new URL(qoder.buildQoderPollUrl(session, products.QWENWORK))
     assert.equal(pollUrl.host, 'gateway.qwenwork.cn')
     assert.equal(pollUrl.pathname, '/api/v1/deviceToken/poll')
+    // 千问办公必须带自定义 scheme 的 redirect_uri（漏了授权页不回跳，用户实测过）
+    assert.equal(authUrl.searchParams.get('redirect_uri'), 'qwenwork-cn://')
+    // Qoder 两站**不能**带（magpie 同款：它们的授权页不接受）
+    const qoderUrl = new URL(qoder.buildQoderAuthUrl(session, products.QODER))
+    assert.equal(qoderUrl.searchParams.get('redirect_uri'), null)
   })
 
   await check('cosy 头按产品取版本：千问办公 1.1.59 / Qoder 1.1.69', () => {
@@ -161,6 +166,8 @@ try {
       llm: {
         registerAdapter(providers, adapter) { for (const p of providers) adapters.set(p, adapter) },
         listProviders: () => [...adapters.keys()].map(id => ({ id })),
+        // `model.list` 会先问宿主 listModels；这里返回空，让它走 modelAdapters 的兜底目录
+        listModels: () => [],
       },
       connection: { fetch: { register: route => { routes.push(route) } } },
     }
@@ -184,6 +191,14 @@ try {
       }))
       const result = (await response.json()).result
       assert.equal(result.ok, true, JSON.stringify(result))
+      // 没登录过也要能看到兜底模型（否则渠道卡与路由里这个渠道是空的）。
+      // ⚠️ 这里直接查**落盘目录**而不是 `model.list`：后者走宿主的 `listModels`，
+      // 宿主在「无账号」时可能返回空，那是另一个语义；兜底目录是否落盘才是本渠道
+      // 自己的责任。
+      const cache = await import('../vendor/channel-pack/src/model-catalog-cache.ts')
+      const seeded = cache.restoreModelCatalog('qwenwork', undefined)
+      assert.equal(Array.isArray(seeded), true, '应当为 qwenwork 落一份兜底目录')
+      assert.deepEqual(seeded.map(m => m.id).sort(), ['flash', 'pro', 'qwen3.8-max-preview'])
       const loginUrl = new URL(result.value.loginUrl)
       assert.equal(loginUrl.host, 'gateway.qwenwork.cn')
       assert.equal(loginUrl.pathname, '/device/selectAccounts')
