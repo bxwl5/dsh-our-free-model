@@ -795,6 +795,17 @@ function registerChannelPackEndpoints(
   let workbuddyTasksRunning = false
 
   /**
+   * 任务自动化只支持**国内版**。
+   *
+   * ⚠️ 本仓库的 provider 命名与 magpie **相反**，这里曾经写错过一次：
+   * `buddy` = WorkBuddy 国内版（copilot.tencent.com），
+   * `workbuddy` = 国际版（workbuddy.ai）；
+   * 而 magpie 里的 `workbuddy` 指的是国内版。写错的后果是任务跑到国际版账号上
+   * （成长中心/旅行那些端点在国际版根本不存在），表现为「点了执行没任何记录」。
+   */
+  const WORKBUDDY_TASKS_PROVIDER = 'buddy'
+
+  /**
    * 取「可执行」的 WorkBuddy 账号（启用 + 凭据可解析）。
    *
    * ⚠️ 停用账号**不参与**自动化：那是用户的显式意图，自动化不能绕过。
@@ -802,7 +813,7 @@ function registerChannelPackEndpoints(
    */
   const collectWorkbuddyAccounts = async (wanted?: ReadonlySet<string>): Promise<WorkbuddyAccountHandle[]> => {
     const handles: WorkbuddyAccountHandle[] = []
-    for (const entry of pool.listAccountsByProvider('workbuddy')) {
+    for (const entry of pool.listAccountsByProvider(WORKBUDDY_TASKS_PROVIDER)) {
       if (entry.enabled === false) continue
       if (wanted !== undefined && !wanted.has(entry.id)) continue
       const resolved = await ctx.credentials.resolve(credentialRef(entry.credentialRef))
@@ -2383,7 +2394,7 @@ function registerChannelPackEndpoints(
         const home = resolveChannelPackHome(ctx)
         if (home === undefined) return { ok: false, error: { code: 'internal', message: '定位不到插件数据目录' } }
         const state = loadWorkbuddyTasksState(home)
-        const accounts = pool.listAccountsByProvider('workbuddy').map((entry) => ({
+        const accounts = pool.listAccountsByProvider(WORKBUDDY_TASKS_PROVIDER).map((entry) => ({
           id: entry.id,
           nickname: entry.nickname,
           enabled: entry.enabled,

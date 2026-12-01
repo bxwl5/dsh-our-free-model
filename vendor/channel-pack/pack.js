@@ -66599,9 +66599,10 @@ function registerChannelPackEndpoints(ctx, pool, codearts, buddy, workbuddy, qod
     return;
   }
   let workbuddyTasksRunning = false;
+  const WORKBUDDY_TASKS_PROVIDER = "buddy";
   const collectWorkbuddyAccounts = async (wanted) => {
     const handles = [];
-    for (const entry of pool.listAccountsByProvider("workbuddy")) {
+    for (const entry of pool.listAccountsByProvider(WORKBUDDY_TASKS_PROVIDER)) {
       if (entry.enabled === false) continue;
       if (wanted !== void 0 && !wanted.has(entry.id)) continue;
       const resolved = await ctx.credentials.resolve(credentialRef14(entry.credentialRef));
@@ -67621,7 +67622,7 @@ function registerChannelPackEndpoints(ctx, pool, codearts, buddy, workbuddy, qod
         const home = resolveChannelPackHome(ctx);
         if (home === void 0) return { ok: false, error: { code: "internal", message: "\u5B9A\u4F4D\u4E0D\u5230\u63D2\u4EF6\u6570\u636E\u76EE\u5F55" } };
         const state = loadWorkbuddyTasksState(home);
-        const accounts = pool.listAccountsByProvider("workbuddy").map((entry) => ({
+        const accounts = pool.listAccountsByProvider(WORKBUDDY_TASKS_PROVIDER).map((entry) => ({
           id: entry.id,
           nickname: entry.nickname,
           enabled: entry.enabled,

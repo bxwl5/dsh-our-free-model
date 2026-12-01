@@ -265,6 +265,13 @@ try {
     }
   })
 
+  await check('任务只跑国内版（本仓库 buddy，不是 workbuddy 国际版）—— 防命名反了', () => {
+    const src = fs.readFileSync(new URL('../vendor/channel-pack/src/channel-pack-rpc.ts', import.meta.url), 'utf8')
+    assert.match(src, /WORKBUDDY_TASKS_PROVIDER\s*=\s*'buddy'/,
+      '本仓库 buddy=国内版、workbuddy=国际版；写成 workbuddy 会让任务跑到国际版账号上（成长中心端点不存在）')
+    assert.equal(/listAccountsByProvider\('workbuddy'\)/.test(src), false, '不允许直接按 workbuddy 取任务账号')
+  })
+
   await check('排程判定：关着不跑；小时窗口为空=不限；不在窗口内不跑；未实现的腿不跑', () => {
     const at = Date.UTC(2026, 11, 1, 1, 30) // 北京 09:30
     const base = { scheduler: true, legs: ['streak', 'travel'], hours: { streak: [], travel: [] } }
