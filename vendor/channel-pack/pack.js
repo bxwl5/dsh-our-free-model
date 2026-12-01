@@ -41014,6 +41014,119 @@ function unwrapQoderEnvelopeStream(response, label) {
   });
 }
 
+// vendor/channel-pack/src/qoder-cosy.ts
+import { createCipheriv, createHash as createHash3, randomBytes as randomBytes3, randomUUID as randomUUID2 } from "node:crypto";
+var QODER_COSY_VERSION = "1.1.69";
+var QODER_QWENWORK_VERSION = "1.2.1";
+var QODER_QWENWORK_RELEASE = "1.2.1-26092107";
+function qwenworkClientHeaders(now = Date.now()) {
+  return {
+    "User-Agent": `qoderwork/${QODER_QWENWORK_VERSION}`,
+    "X-Request-Id": randomUUID2(),
+    "X-QwenWork-Version": QODER_QWENWORK_VERSION,
+    "X-QwenWork-Release-Version": QODER_QWENWORK_RELEASE,
+    "X-QwenWork-Build": QODER_QWENWORK_RELEASE.split("-")[1] ?? "",
+    "X-QwenWork-Platform": process.platform,
+    "X-QwenWork-Arch": process.arch,
+    "X-QwenWork-Channel": "stable"
+  };
+}
+var CLIENT_TYPE = "5";
+var DATA_POLICY = "disagree";
+var LOGIN_VERSION = "v2";
+var MACHINE_TYPE = "5";
+var CLIENT_IP = "127.0.0.1";
+var RSA_MODULUS_HEX = "c0f22307e5cd362e296bb04470f6de8fbf935ce24e8fcf511a0e2701329769c4a76e499bb938036a52af1eaf818cf79a2600620e3ce87e371d2ca6d85803606a1b3fa5e874643c9ed2db7e85673ef7227fca56e2e7c08f0927609bb896a9f24be1782099a66016a5bfdc3f1ff756bfc9e88d7b5dc5be30bf45a0223a00ebcecf";
+var RSA_EXPONENT = 65537n;
+function machineOs() {
+  const arch = process.arch === "arm64" ? "aarch64" : "x86_64";
+  const platform = process.platform === "win32" ? "windows" : process.platform === "darwin" ? "darwin" : "linux";
+  return `${arch}_${platform}`;
+}
+function jsonText(value) {
+  return JSON.stringify(value);
+}
+function aes128CbcBase64(key16, plaintext) {
+  const key = Buffer.from(key16, "utf8");
+  if (key.length !== 16) throw new Error("Qoder \u7B7E\u540D\u5BC6\u94A5\u957F\u5EA6\u65E0\u6548");
+  const cipher = createCipheriv("aes-128-cbc", key, key);
+  return Buffer.concat([cipher.update(plaintext), cipher.final()]).toString("base64");
+}
+function modPow(base, exponent, modulus) {
+  let result = 1n;
+  let b = base % modulus;
+  let e = exponent;
+  while (e > 0n) {
+    if (e & 1n) result = result * b % modulus;
+    b = b * b % modulus;
+    e >>= 1n;
+  }
+  return result;
+}
+function rsaEncryptBase64(plaintext) {
+  const modulus = BigInt(`0x${RSA_MODULUS_HEX}`);
+  const keyLength = Math.ceil(modulus.toString(2).length / 8);
+  const message2 = Buffer.from(plaintext, "utf8");
+  if (message2.length + 11 > keyLength) throw new Error("Qoder \u7B7E\u540D\u5185\u5BB9\u8FC7\u957F");
+  const psLength = keyLength - 3 - message2.length;
+  const ps = randomBytes3(psLength);
+  for (let i = 0; i < ps.length; i++) if (ps[i] === 0) ps[i] = 1;
+  const encoded = Buffer.concat([
+    Buffer.from([0, 2]),
+    ps,
+    Buffer.from([0]),
+    message2
+  ]);
+  const cipher = modPow(BigInt(`0x${encoded.toString("hex")}`), RSA_EXPONENT, modulus);
+  const hex = cipher.toString(16).padStart(keyLength * 2, "0");
+  return Buffer.from(hex, "hex").toString("base64");
+}
+function cosySignaturePath(requestUrl) {
+  const path2 = new URL(requestUrl).pathname;
+  return path2.startsWith("/algo") ? path2.slice("/algo".length) : path2;
+}
+function buildCosyHeaders(body, requestUrl, identity, now = Date.now(), options = {}) {
+  const cosyVersion = options.cosyVersion ?? QODER_COSY_VERSION;
+  const clientType = options.clientType ?? CLIENT_TYPE;
+  if (identity.userId === "") throw new Error("Qoder \u8D26\u53F7\u7F3A\u5C11\u7528\u6237\u6807\u8BC6\uFF0C\u65E0\u6CD5\u7B7E\u540D");
+  if (identity.authToken === "") throw new Error("Qoder \u8D26\u53F7\u7F3A\u5C11\u8BBF\u95EE\u4EE4\u724C\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55");
+  const aesKey = randomBytes3(32).toString("hex").slice(0, 16);
+  const userInfo = `{"uid":${jsonText(identity.userId)},"security_oauth_token":${jsonText(identity.authToken)},"name":${jsonText(identity.name)},"aid":"","email":${jsonText(identity.email)}}`;
+  const info = aes128CbcBase64(aesKey, Buffer.from(userInfo, "utf8"));
+  const cosyKey = rsaEncryptBase64(aesKey);
+  const requestId = randomUUID2();
+  const timestamp = String(Math.floor(now / 1e3));
+  const payloadSource = `{"version":"v1","requestId":"${requestId}","info":"${info}","cosyVersion":"${cosyVersion}","ideVersion":""}`;
+  const payload = Buffer.from(payloadSource, "utf8").toString("base64");
+  const sigPath = cosySignaturePath(requestUrl);
+  const bodyBytes = body ?? Buffer.alloc(0);
+  const signature = createHash3("md5").update(payload).update("\n").update(cosyKey).update("\n").update(timestamp).update("\n").update(bodyBytes).update("\n").update(sigPath).digest("hex");
+  const bodyHash = createHash3("md5").update(bodyBytes).digest("hex");
+  const businessProduct = options.businessProduct;
+  return {
+    Authorization: `Bearer COSY.${payload}.${signature}`,
+    "Cosy-Key": cosyKey,
+    "Cosy-User": identity.userId,
+    "Cosy-Date": timestamp,
+    "Cosy-Version": cosyVersion,
+    "Cosy-Machineid": identity.machineId,
+    "Cosy-Machinetoken": identity.machineId,
+    "Cosy-Machinetype": MACHINE_TYPE,
+    "Cosy-Machineos": machineOs(),
+    "Cosy-Clienttype": clientType,
+    "Cosy-Clientip": CLIENT_IP,
+    "Cosy-Bodyhash": bodyHash,
+    "Cosy-Bodylength": String(bodyBytes.length),
+    "Cosy-Sigpath": sigPath,
+    "Cosy-Data-Policy": DATA_POLICY,
+    "Cosy-Organization-Id": "",
+    "Cosy-Organization-Tags": "",
+    "Login-Version": LOGIN_VERSION,
+    "X-Request-Id": requestId,
+    ...businessProduct === void 0 || businessProduct === "" ? {} : { "Business-Product": businessProduct }
+  };
+}
+
 // vendor/channel-pack/src/qoder-product.ts
 var QODER_FALLBACK_MODELS = [
   // ⚠️ 全部数值逐条对照本机 catalog-v6 实测（2026-09-21）。早期版本多处为
@@ -41350,6 +41463,7 @@ var QWENWORK = {
   walletsPath: "/api/v1/adapter/user/wallets",
   checkinEnabled: false,
   deviceRefreshTarget: "c",
+  clientHeaders: () => qwenworkClientHeaders(),
   modelScene: "qwork",
   redirectUri: "qwenwork-cn://",
   fallbackModels: QWENWORK_FALLBACK_MODELS
@@ -41357,119 +41471,6 @@ var QWENWORK = {
 var ALL_QODER_PRODUCTS = [QODER, QODER_CN, QWENWORK];
 function qoderProductById(id) {
   return ALL_QODER_PRODUCTS.find((product) => product.id === id);
-}
-
-// vendor/channel-pack/src/qoder-cosy.ts
-import { createCipheriv, createHash as createHash3, randomBytes as randomBytes3, randomUUID as randomUUID2 } from "node:crypto";
-var QODER_COSY_VERSION = "1.1.69";
-var QODER_QWENWORK_VERSION = "1.2.1";
-var QODER_QWENWORK_RELEASE = "1.2.1-26092107";
-function qwenworkClientHeaders(now = Date.now()) {
-  return {
-    "User-Agent": `qoderwork/${QODER_QWENWORK_VERSION}`,
-    "X-Request-Id": randomUUID2(),
-    "X-QwenWork-Version": QODER_QWENWORK_VERSION,
-    "X-QwenWork-Release-Version": QODER_QWENWORK_RELEASE,
-    "X-QwenWork-Build": QODER_QWENWORK_RELEASE.split("-")[1] ?? "",
-    "X-QwenWork-Platform": process.platform,
-    "X-QwenWork-Arch": process.arch,
-    "X-QwenWork-Channel": "stable"
-  };
-}
-var CLIENT_TYPE = "5";
-var DATA_POLICY = "disagree";
-var LOGIN_VERSION = "v2";
-var MACHINE_TYPE = "5";
-var CLIENT_IP = "127.0.0.1";
-var RSA_MODULUS_HEX = "c0f22307e5cd362e296bb04470f6de8fbf935ce24e8fcf511a0e2701329769c4a76e499bb938036a52af1eaf818cf79a2600620e3ce87e371d2ca6d85803606a1b3fa5e874643c9ed2db7e85673ef7227fca56e2e7c08f0927609bb896a9f24be1782099a66016a5bfdc3f1ff756bfc9e88d7b5dc5be30bf45a0223a00ebcecf";
-var RSA_EXPONENT = 65537n;
-function machineOs() {
-  const arch = process.arch === "arm64" ? "aarch64" : "x86_64";
-  const platform = process.platform === "win32" ? "windows" : process.platform === "darwin" ? "darwin" : "linux";
-  return `${arch}_${platform}`;
-}
-function jsonText(value) {
-  return JSON.stringify(value);
-}
-function aes128CbcBase64(key16, plaintext) {
-  const key = Buffer.from(key16, "utf8");
-  if (key.length !== 16) throw new Error("Qoder \u7B7E\u540D\u5BC6\u94A5\u957F\u5EA6\u65E0\u6548");
-  const cipher = createCipheriv("aes-128-cbc", key, key);
-  return Buffer.concat([cipher.update(plaintext), cipher.final()]).toString("base64");
-}
-function modPow(base, exponent, modulus) {
-  let result = 1n;
-  let b = base % modulus;
-  let e = exponent;
-  while (e > 0n) {
-    if (e & 1n) result = result * b % modulus;
-    b = b * b % modulus;
-    e >>= 1n;
-  }
-  return result;
-}
-function rsaEncryptBase64(plaintext) {
-  const modulus = BigInt(`0x${RSA_MODULUS_HEX}`);
-  const keyLength = Math.ceil(modulus.toString(2).length / 8);
-  const message2 = Buffer.from(plaintext, "utf8");
-  if (message2.length + 11 > keyLength) throw new Error("Qoder \u7B7E\u540D\u5185\u5BB9\u8FC7\u957F");
-  const psLength = keyLength - 3 - message2.length;
-  const ps = randomBytes3(psLength);
-  for (let i = 0; i < ps.length; i++) if (ps[i] === 0) ps[i] = 1;
-  const encoded = Buffer.concat([
-    Buffer.from([0, 2]),
-    ps,
-    Buffer.from([0]),
-    message2
-  ]);
-  const cipher = modPow(BigInt(`0x${encoded.toString("hex")}`), RSA_EXPONENT, modulus);
-  const hex = cipher.toString(16).padStart(keyLength * 2, "0");
-  return Buffer.from(hex, "hex").toString("base64");
-}
-function cosySignaturePath(requestUrl) {
-  const path2 = new URL(requestUrl).pathname;
-  return path2.startsWith("/algo") ? path2.slice("/algo".length) : path2;
-}
-function buildCosyHeaders(body, requestUrl, identity, now = Date.now(), options = {}) {
-  const cosyVersion = options.cosyVersion ?? QODER_COSY_VERSION;
-  const clientType = options.clientType ?? CLIENT_TYPE;
-  if (identity.userId === "") throw new Error("Qoder \u8D26\u53F7\u7F3A\u5C11\u7528\u6237\u6807\u8BC6\uFF0C\u65E0\u6CD5\u7B7E\u540D");
-  if (identity.authToken === "") throw new Error("Qoder \u8D26\u53F7\u7F3A\u5C11\u8BBF\u95EE\u4EE4\u724C\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55");
-  const aesKey = randomBytes3(32).toString("hex").slice(0, 16);
-  const userInfo = `{"uid":${jsonText(identity.userId)},"security_oauth_token":${jsonText(identity.authToken)},"name":${jsonText(identity.name)},"aid":"","email":${jsonText(identity.email)}}`;
-  const info = aes128CbcBase64(aesKey, Buffer.from(userInfo, "utf8"));
-  const cosyKey = rsaEncryptBase64(aesKey);
-  const requestId = randomUUID2();
-  const timestamp = String(Math.floor(now / 1e3));
-  const payloadSource = `{"version":"v1","requestId":"${requestId}","info":"${info}","cosyVersion":"${cosyVersion}","ideVersion":""}`;
-  const payload = Buffer.from(payloadSource, "utf8").toString("base64");
-  const sigPath = cosySignaturePath(requestUrl);
-  const bodyBytes = body ?? Buffer.alloc(0);
-  const signature = createHash3("md5").update(payload).update("\n").update(cosyKey).update("\n").update(timestamp).update("\n").update(bodyBytes).update("\n").update(sigPath).digest("hex");
-  const bodyHash = createHash3("md5").update(bodyBytes).digest("hex");
-  const businessProduct = options.businessProduct;
-  return {
-    Authorization: `Bearer COSY.${payload}.${signature}`,
-    "Cosy-Key": cosyKey,
-    "Cosy-User": identity.userId,
-    "Cosy-Date": timestamp,
-    "Cosy-Version": cosyVersion,
-    "Cosy-Machineid": identity.machineId,
-    "Cosy-Machinetoken": identity.machineId,
-    "Cosy-Machinetype": MACHINE_TYPE,
-    "Cosy-Machineos": machineOs(),
-    "Cosy-Clienttype": clientType,
-    "Cosy-Clientip": CLIENT_IP,
-    "Cosy-Bodyhash": bodyHash,
-    "Cosy-Bodylength": String(bodyBytes.length),
-    "Cosy-Sigpath": sigPath,
-    "Cosy-Data-Policy": DATA_POLICY,
-    "Cosy-Organization-Id": "",
-    "Cosy-Organization-Tags": "",
-    "Login-Version": LOGIN_VERSION,
-    "X-Request-Id": requestId,
-    ...businessProduct === void 0 || businessProduct === "" ? {} : { "Business-Product": businessProduct }
-  };
 }
 
 // vendor/channel-pack/src/qoder-adapter.ts
@@ -41812,7 +41813,7 @@ var QoderAdapter = class extends LlmAdapter3 {
         });
         const response = await this.fetchImpl(url, {
           method: "GET",
-          headers: { Accept: "application/json", ...headers }
+          headers: { Accept: "application/json", ...this.product.clientHeaders?.(), ...headers }
         });
         if (!response.ok) return;
         const payload = await response.json().catch(() => void 0);

@@ -3397,7 +3397,7 @@ window.__ModuleLoader__.load({
       // 2026-12-01：千问办公（阿里 QwenWork 个人版）。与 Qoder 同一套设备码协议、
       // 同一个 client_id，但域名/cosy 版本/用量端点都不同；**没有**签到与活动端点
       //（上游就没有，别给它加 claim 能力，否则面板会出现永远失败的签到按钮）。
-      { id: 'qwenwork', name: '千问办公', org: '阿里系 · QwenWork', accent: '#8B5CF6', note: '设备码登录，3 个模型（标准/高级/Qwen3.8-Max）', login: 'browser' },
+      { id: 'qwenwork', name: '千问办公', org: '阿里系 · QwenWork', accent: '#8B5CF6', note: '设备码登录，模型与倍率以上游目录为准', login: 'browser' },
       { id: 'trae', name: 'TRAE', org: '字节', accent: '#00BFA6', note: '手机号登录', login: 'browser' },
       { id: 'cline', name: 'Cline', org: 'Cline', accent: '#5B5BD6', note: 'Cline 账号免费额度', login: 'browser' },
       // 2026-11-20：扫码链路失效并下线，Loomy 只剩短信验证码登录。

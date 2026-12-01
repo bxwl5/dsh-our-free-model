@@ -169,6 +169,8 @@ export interface QoderModelPromotion {
  *
  * 与 `BuddyProduct` / `LobsteraiProduct` 平行，字段全部为 Qoder 实际需要的。
  */
+import { qwenworkClientHeaders } from './qoder-cosy.js'
+
 export interface QoderProduct {
   /**
    * provider 标识：注册到 `ctx.llm` 的路由名，也是账号列表的 provider 字段值。
@@ -323,6 +325,14 @@ export interface QoderProduct {
    * 少任何一个字段上游都回 `400 INVALID_REFRESH_REQUEST`（用户实测「续期失败」）。
    */
   deviceRefreshTarget?: string
+  /**
+   * 非对话网关调用（目录、续期、账户上下文）**必须**附带的客户端指纹头。
+   *
+   * ⚠️ 千问办公的官方客户端在每一个非对话调用上都带 `User-Agent: qoderwork/*`
+   * 与一组 `X-QwenWork-*`；缺了它们上游把请求当非客户端处理（目录被拒，
+   * 界面只能回落到兜底表 —— 用户实测「magpie 那边十几个，这边只有 3 个」）。
+   */
+  clientHeaders?: () => Record<string, string>
   /** 是否有签到/活动端点。缺省 true；千问办公为 false（上游没有）。 */
   checkinEnabled?: boolean
   /**
@@ -757,6 +767,7 @@ export const QWENWORK: QoderProduct = {
   walletsPath: '/api/v1/adapter/user/wallets',
   checkinEnabled: false,
   deviceRefreshTarget: 'c',
+  clientHeaders: () => qwenworkClientHeaders(),
   modelScene: 'qwork',
   redirectUri: 'qwenwork-cn://',
   fallbackModels: QWENWORK_FALLBACK_MODELS,

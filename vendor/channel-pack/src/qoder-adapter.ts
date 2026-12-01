@@ -784,9 +784,11 @@ export class QoderAdapter extends LlmAdapter {
             ? {}
             : { businessProduct: this.product.clientMetadata.business_product },
         })
+        // ⚠️ 产品声明的客户端指纹头必须**并进目录请求**（见 product.clientHeaders
+        // 的说明）：千问办公缺这组头时上游直接把请求当非客户端，目录返回空。
         const response = await this.fetchImpl(url, {
           method: 'GET',
-          headers: { Accept: 'application/json', ...headers },
+          headers: { Accept: 'application/json', ...this.product.clientHeaders?.(), ...headers },
         })
         if (!response.ok) return
         const payload: unknown = await response.json().catch(() => undefined)
