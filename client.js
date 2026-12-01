@@ -4757,9 +4757,9 @@ window.__ModuleLoader__.load({
               h('div', { className: 'ofm_subrow' },
                 h('p', { className: 'ofm_pagesub' }, t('tasks.sub')),
                 h('div', { className: 'ofm_subpills' },
-                  h(Chip, { strong: true, tone: settings.scheduler === true ? 'ok' : 'warn' },
+                  h('span', { className: 'ofm_pill', 'data-tone': settings.scheduler === true ? 'ok' : 'warn' },
                     settings.scheduler === true ? t('tasks.schedulerOn') : t('tasks.schedulerOff'))))))),
-          h(Btn, { onClick: () => { void load() } }, t('dash.refresh'))),
+          h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => { void load() } }, t('dash.refresh'))),
 
         error !== '' ? h('div', { className: 'ofm_callout ofm_error' }, h('div', null, error)) : null,
 
@@ -4806,7 +4806,7 @@ window.__ModuleLoader__.load({
                 }),
                 h('span', { className: 'ofm_sec_hint' }, t('tasks.gapHint').replace('{min}', String(state?.minGapMs ?? 1000))))),
             h('div', { className: 'ofm_row' },
-              h(Btn, { kind: 'primary', disabled: busy !== '', onClick: () => { void run() } },
+              h('button', { type: 'button', className: 'ofm_btn primary', disabled: busy !== '', onClick: () => { void run() } },
                 busy === 'run' ? t('tasks.running') : t('tasks.run')),
               h('span', { className: 'ofm_note' }, t('tasks.runHint'))))),
 
@@ -4816,7 +4816,7 @@ window.__ModuleLoader__.load({
             : h('div', { className: 'ofm_grid' }, accounts.map(account => h('div', { key: account.id, className: 'ofm_card ofm_rise' },
               h('div', { className: 'ofm_cardhead' },
                 h('span', { className: 'ofm_cardname', title: account.id }, account.nickname || account.id),
-                h(Chip, { tone: account.frozen === true ? 'err' : 'ok' },
+                h('span', { className: 'ofm_pill', 'data-tone': account.frozen === true ? 'err' : 'ok' },
                   account.frozen === true ? t('tasks.frozen') : t('tasks.ready'))),
               h('div', { className: 'ofm_metrics' },
                 h('span', null, account.lastRunAt ? new Date(account.lastRunAt).toLocaleString() : t('tasks.never')),
@@ -4824,7 +4824,7 @@ window.__ModuleLoader__.load({
               account.frozen === true
                 ? h('div', { className: 'ofm_row' },
                   h('span', { className: 'ofm_note' }, account.frozenReason || ''),
-                  h(Btn, { kind: 'ghost', disabled: busy !== '', onClick: () => { void setFrozen(account.id, false) } }, t('tasks.unfreeze')))
+                  h('button', { type: 'button', className: 'ofm_btn ghost', disabled: busy !== '', onClick: () => { void setFrozen(account.id, false) } }, t('tasks.unfreeze')))
                 : null)))),
 
         h(Section, { title: t('tasks.logs'), hint: t('tasks.logsHint') },
