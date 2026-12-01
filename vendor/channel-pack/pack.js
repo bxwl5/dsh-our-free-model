@@ -15245,7 +15245,7 @@ var require_snapshot_recorder = __commonJS({
   "node_modules/undici/lib/mock/snapshot-recorder.js"(exports, module) {
     "use strict";
     var { writeFile: writeFile2, readFile: readFile2, mkdir: mkdir2 } = __require("node:fs/promises");
-    var { dirname: dirname4, resolve: resolve3 } = __require("node:path");
+    var { dirname: dirname5, resolve: resolve3 } = __require("node:path");
     var { setTimeout: setTimeout2, clearTimeout: clearTimeout2 } = __require("node:timers");
     var { InvalidArgumentError, UndiciError } = require_errors();
     var { hashId, isUrlExcludedFactory, normalizeHeaders, createHeaderFilters } = require_snapshot_utils();
@@ -15491,7 +15491,7 @@ var require_snapshot_recorder = __commonJS({
           throw new InvalidArgumentError("Snapshot path is required");
         }
         const resolvedPath = resolve3(path2);
-        await mkdir2(dirname4(resolvedPath), { recursive: true });
+        await mkdir2(dirname5(resolvedPath), { recursive: true });
         const data = Array.from(this.#snapshots.entries()).map(([hash, snapshot]) => ({
           hash,
           snapshot
@@ -52716,10 +52716,10 @@ var RACCOON_LOGIN_PAGE_PATHS = {
 async function startRaccoonLoginFlow(options = {}) {
   const product = options.product ?? RACCOON;
   const fetcher = options.fetcher ?? fetch;
-  const { randomBytes: randomBytes15 } = await import("node:crypto");
+  const { randomBytes: randomBytes16 } = await import("node:crypto");
   const state = {
     // 64 位 hex（32 字节）—— 授权页对 loopback 回调的硬性要求。
-    oauthState: randomBytes15(32).toString("hex")
+    oauthState: randomBytes16(32).toString("hex")
   };
   let resolveResult;
   let rejectResult;
@@ -57702,9 +57702,9 @@ function buildEnvironmentSection(options) {
 }
 function isGitRepo(cwd) {
   try {
-    const { existsSync: existsSync15 } = __require("node:fs");
-    const { join: join17 } = __require("node:path");
-    return existsSync15(join17(cwd, ".git"));
+    const { existsSync: existsSync16 } = __require("node:fs");
+    const { join: join18 } = __require("node:path");
+    return existsSync16(join18(cwd, ".git"));
   } catch {
     return false;
   }
@@ -62471,6 +62471,507 @@ async function startAutoclawLoginFlow(options) {
   return { sendCode, verify, result, close };
 }
 
+// vendor/channel-pack/src/workbuddy-tasks-store.ts
+import { chmodSync, existsSync as existsSync9, mkdirSync as mkdirSync7, readFileSync as readFileSync10, renameSync as renameSync6, writeFileSync as writeFileSync8 } from "node:fs";
+import { dirname as dirname2, join as join8 } from "node:path";
+var WORKBUDDY_TASK_LEGS = ["streak", "travel", "growth", "mp", "campaign", "night", "buddy"];
+var WORKBUDDY_TASK_IMPLEMENTED_LEGS = ["streak", "travel"];
+var WORKBUDDY_TASK_MIN_GAP_MS = 1e3;
+var WORKBUDDY_TASK_LOG_LIMIT = 200;
+function defaultHours() {
+  const hours = {};
+  for (const leg of WORKBUDDY_TASK_LEGS) hours[leg] = [];
+  return hours;
+}
+function defaultWorkbuddyTasksState() {
+  return {
+    settings: {
+      scheduler: false,
+      legs: ["streak", "travel"],
+      hours: defaultHours(),
+      gapMs: WORKBUDDY_TASK_MIN_GAP_MS,
+      jitterMs: [2e3, 5e3]
+    },
+    accounts: {},
+    dailyActivity: {},
+    runs: []
+  };
+}
+var isRecord4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+function normalizeHours(value) {
+  if (!Array.isArray(value)) return [];
+  const set = /* @__PURE__ */ new Set();
+  for (const item of value) {
+    const n = Number(item);
+    if (!Number.isInteger(n) || n < 0 || n > 23) continue;
+    set.add(n);
+  }
+  return [...set].sort((a, b) => a - b);
+}
+function normalizeWorkbuddyTasksState(raw) {
+  const base = defaultWorkbuddyTasksState();
+  if (!isRecord4(raw)) return base;
+  const settings = isRecord4(raw.settings) ? raw.settings : {};
+  const legs = Array.isArray(settings.legs) ? [...new Set(settings.legs.filter((leg) => typeof leg === "string" && WORKBUDDY_TASK_LEGS.includes(leg)))] : base.settings.legs;
+  const hoursRaw = isRecord4(settings.hours) ? settings.hours : {};
+  const hours = defaultHours();
+  for (const leg of WORKBUDDY_TASK_LEGS) hours[leg] = normalizeHours(hoursRaw[leg]);
+  const gap = Number(settings.gapMs);
+  const jitter = Array.isArray(settings.jitterMs) ? settings.jitterMs.map(Number) : [];
+  const jitterMin = Number.isFinite(jitter[0]) && jitter[0] >= 0 ? jitter[0] : base.settings.jitterMs[0];
+  const jitterMax = Number.isFinite(jitter[1]) && jitter[1] >= jitterMin ? jitter[1] : Math.max(jitterMin, base.settings.jitterMs[1]);
+  const accounts = {};
+  if (isRecord4(raw.accounts)) {
+    for (const [id, value] of Object.entries(raw.accounts)) {
+      if (!isRecord4(value)) continue;
+      accounts[id] = {
+        frozen: value.frozen === true,
+        frozenAt: Number.isFinite(Number(value.frozenAt)) ? Number(value.frozenAt) : 0,
+        frozenReason: typeof value.frozenReason === "string" ? value.frozenReason : "",
+        lastRunAt: Number.isFinite(Number(value.lastRunAt)) ? Number(value.lastRunAt) : 0,
+        lastResult: typeof value.lastResult === "string" ? value.lastResult : ""
+      };
+    }
+  }
+  const dailyActivity = {};
+  if (isRecord4(raw.dailyActivity)) {
+    for (const [uid, key] of Object.entries(raw.dailyActivity)) {
+      if (typeof key === "string" && key !== "") dailyActivity[uid] = key;
+    }
+  }
+  const runs = [];
+  if (Array.isArray(raw.runs)) {
+    for (const row of raw.runs.slice(-WORKBUDDY_TASK_LOG_LIMIT)) {
+      if (!isRecord4(row)) continue;
+      runs.push({
+        at: Number.isFinite(Number(row.at)) ? Number(row.at) : 0,
+        accountId: typeof row.accountId === "string" ? row.accountId : "",
+        leg: typeof row.leg === "string" ? row.leg : "",
+        ok: row.ok === true,
+        message: typeof row.message === "string" ? row.message : ""
+      });
+    }
+  }
+  return {
+    settings: {
+      scheduler: settings.scheduler === true,
+      legs,
+      hours,
+      gapMs: Number.isFinite(gap) && gap >= WORKBUDDY_TASK_MIN_GAP_MS ? Math.trunc(gap) : WORKBUDDY_TASK_MIN_GAP_MS,
+      jitterMs: [jitterMin, jitterMax]
+    },
+    accounts,
+    dailyActivity,
+    runs
+  };
+}
+function workbuddyTasksStatePath(home) {
+  return join8(home, "channel-pack", "workbuddy.tasks.json");
+}
+function loadWorkbuddyTasksState(home) {
+  const file = workbuddyTasksStatePath(home);
+  if (!existsSync9(file)) return defaultWorkbuddyTasksState();
+  try {
+    return normalizeWorkbuddyTasksState(JSON.parse(readFileSync10(file, "utf8")));
+  } catch {
+    return defaultWorkbuddyTasksState();
+  }
+}
+function saveWorkbuddyTasksState(home, state) {
+  const file = workbuddyTasksStatePath(home);
+  mkdirSync7(dirname2(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync8(tmp, JSON.stringify(state, null, 2), { encoding: "utf8", mode: 384 });
+  renameSync6(tmp, file);
+  try {
+    chmodSync(file, 384);
+  } catch {
+  }
+}
+function appendWorkbuddyTaskLog(state, entry) {
+  state.runs.push(entry);
+  if (state.runs.length > WORKBUDDY_TASK_LOG_LIMIT) {
+    state.runs.splice(0, state.runs.length - WORKBUDDY_TASK_LOG_LIMIT);
+  }
+}
+
+// vendor/channel-pack/src/workbuddy-tasks.ts
+import { randomBytes as randomBytes9, randomUUID as randomUUID10 } from "node:crypto";
+var WORKBUDDY_CHAT_BASE = "https://copilot.tencent.com";
+var WORKBUDDY_BILL_BASE = "https://www.codebuddy.cn";
+var WORKBUDDY_DESKTOP_VERSION = "5.8.3";
+var WORKBUDDY_DESKTOP_UA = "WorkBuddy/5.8.3 WorkBuddy/5.8.3 CLI/2.161.0";
+var CN_ORIGIN = "https://www.codebuddy.cn";
+var BENIGN_403_MESSAGES = [
+  "no active buddy",
+  "\u8FDE\u767B\u5929\u6570\u4E0D\u8DB3",
+  "\u4ECA\u65E5\u5DF2\u9886\u53D6",
+  "\u5DF2\u7ECF\u9886\u53D6",
+  "\u5DF2\u9886\u53D6",
+  "\u6B21\u6570\u4E0D\u8DB3",
+  "\u79EF\u5206\u4E0D\u8DB3"
+];
+function isBenign403Message(message2) {
+  const normalized = String(message2 ?? "").trim().toLowerCase();
+  return normalized !== "" && BENIGN_403_MESSAGES.some((item) => item.toLowerCase() === normalized);
+}
+function parseEnvelope3(text) {
+  try {
+    const parsed = JSON.parse(text);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return { code: -1, msg: "\u54CD\u5E94\u4E0D\u662F\u5BF9\u8C61" };
+    const record = parsed;
+    const code = Number.isFinite(Number(record.code)) ? Number(record.code) : 0;
+    const msg = typeof record.msg === "string" ? record.msg : typeof record.message === "string" ? record.message : "";
+    const data = typeof record.data === "object" && record.data !== null && !Array.isArray(record.data) ? record.data : void 0;
+    return { code, msg, data };
+  } catch {
+    return { code: -1, msg: "\u54CD\u5E94\u4E0D\u662F JSON" };
+  }
+}
+var hex32 = () => randomBytes9(16).toString("hex");
+function workbuddyChatHeaders(credential, now = Date.now()) {
+  const uid = String(credential.user_id ?? "anonymous");
+  const domain = String(credential.domain ?? "").trim() || "copilot.tencent.com";
+  const messageId = hex32();
+  const trace = hex32();
+  const span = hex32().slice(0, 16);
+  const headers = {
+    "Content-Type": "application/json",
+    Accept: "application/json, text/plain, */*",
+    "X-Requested-With": "XMLHttpRequest",
+    Origin: CN_ORIGIN,
+    Referer: `${CN_ORIGIN}/`,
+    "X-CodeBuddy-Request": "1",
+    "Accept-Language": "zh-CN",
+    "X-Agent-Intent": "craft",
+    "X-Agent-Purpose": "conversation",
+    "X-Agent-Type": "main",
+    "X-IDE-Name": "WorkBuddy",
+    "X-IDE-Type": "WorkBuddy",
+    "X-IDE-Version": WORKBUDDY_DESKTOP_VERSION,
+    "X-Private-Data": "true",
+    "X-Product": "SaaS",
+    "X-Domain": domain,
+    "User-Agent": WORKBUDDY_DESKTOP_UA,
+    "X-User-Id": uid,
+    Authorization: `Bearer ${String(credential.access_token ?? "")}`,
+    "X-Conversation-ID": randomUUID10(),
+    "X-Conversation-Request-ID": trace,
+    "X-Root-Request-ID": trace,
+    "X-Conversation-Message-ID": messageId,
+    "X-Request-ID": messageId,
+    "X-Trace-ID": trace,
+    traceparent: `00-${trace}-${span}-01`,
+    b3: `${trace}-${span}-1`,
+    "X-B3-TraceId": trace,
+    "X-B3-SpanId": span,
+    "X-B3-Sampled": "1"
+  };
+  if (credential.enterprise_id) {
+    headers["X-Enterprise-Id"] = String(credential.enterprise_id);
+    headers["X-Tenant-Id"] = String(credential.enterprise_id);
+  }
+  return headers;
+}
+function workbuddyBillingHeaders(credential) {
+  return {
+    "Content-Type": "application/json",
+    Accept: "application/json, text/plain, */*",
+    Origin: CN_ORIGIN,
+    Referer: `${CN_ORIGIN}/`,
+    "User-Agent": `WorkBuddy/${WORKBUDDY_DESKTOP_VERSION}`,
+    Authorization: `Bearer ${String(credential.access_token ?? "")}`,
+    "X-User-Id": String(credential.user_id ?? "")
+  };
+}
+function sleep5(ms, signal) {
+  return new Promise((resolve3, reject) => {
+    if (signal?.aborted === true) {
+      reject(new Error("\u5DF2\u53D6\u6D88"));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve3();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error("\u5DF2\u53D6\u6D88"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+async function workbuddyCall(fetcher, url, init, signal) {
+  let response;
+  try {
+    response = await fetcher(url, {
+      method: init.method,
+      headers: init.headers,
+      ...init.body === void 0 ? {} : { body: init.body },
+      signal: signal ?? AbortSignal.timeout(3e4)
+    });
+  } catch (error) {
+    return { ok: false, msg: error instanceof Error ? error.message : String(error), status: 0, restricted: false, benign403: false };
+  }
+  const text = await response.text().catch(() => "");
+  const envelope = parseEnvelope3(text);
+  const benign403 = response.status === 403 && isBenign403Message(envelope.msg);
+  const restricted = !benign403 && (response.status === 403 || envelope.code === 403 || envelope.code === 11140);
+  if (!response.ok || envelope.code !== 0 && envelope.code !== -1 && !benign403) {
+    return {
+      ok: false,
+      ...envelope.data === void 0 ? {} : { data: envelope.data },
+      msg: envelope.msg || `HTTP ${response.status}`,
+      status: response.status,
+      restricted,
+      benign403
+    };
+  }
+  return {
+    ok: true,
+    ...envelope.data === void 0 ? {} : { data: envelope.data },
+    msg: envelope.msg,
+    status: response.status,
+    restricted: false,
+    benign403: false
+  };
+}
+function makeupCardsOf(data) {
+  const raw = data?.makeup_cards;
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
+  if (typeof raw === "object" && raw !== null) {
+    const balance = Number(raw.balance);
+    return Number.isFinite(balance) ? balance : 0;
+  }
+  return 0;
+}
+function heatmapFrom(data) {
+  const cells = data?.cells;
+  if (!Array.isArray(cells)) return [];
+  const rows = [];
+  for (const cell of cells) {
+    if (typeof cell !== "object" || cell === null) continue;
+    const record = cell;
+    const date = String(record.date ?? "").trim();
+    if (date === "") continue;
+    const score = Number(record.score);
+    rows.push({ date, score: Number.isFinite(score) ? score : 0 });
+  }
+  return rows;
+}
+async function fetchWorkbuddyStreak(fetcher, account, signal) {
+  const empty = {
+    days: 0,
+    makeupCards: 0,
+    today: "",
+    todayActive: null,
+    heatmap: [],
+    makeupDates: [],
+    launchDate: ""
+  };
+  const headers = workbuddyChatHeaders(account.credential);
+  const streak = await workbuddyCall(fetcher, `${WORKBUDDY_CHAT_BASE}/activity/growth/streak`, { method: "GET", headers }, signal);
+  if (streak.restricted) return { ok: false, restricted: true, msg: streak.msg, snapshot: empty };
+  if (!streak.ok) return { ok: false, restricted: false, msg: streak.msg, snapshot: empty };
+  const streakData = streak.data?.streak ?? {};
+  const snapshot = {
+    ...empty,
+    days: Number(streakData.days ?? 0) || 0,
+    makeupCards: makeupCardsOf(streak.data),
+    makeupDates: Array.isArray(streak.data?.makeup_dates) ? streak.data.makeup_dates.map((item) => String(item)).filter((item) => item !== "") : [],
+    launchDate: String(streak.data?.launch_date ?? "").trim()
+  };
+  const heatmap = await workbuddyCall(fetcher, `${WORKBUDDY_CHAT_BASE}/activity/growth/heatmap`, { method: "GET", headers }, signal);
+  if (heatmap.restricted) return { ok: false, restricted: true, msg: heatmap.msg, snapshot };
+  if (heatmap.ok) {
+    snapshot.heatmap = heatmapFrom(heatmap.data);
+    const today = heatmap.data?.today;
+    snapshot.today = String(today?.date ?? "").trim();
+    snapshot.todayActive = typeof today?.is_active === "boolean" ? today.is_active : null;
+  }
+  return { ok: true, restricted: false, msg: "", snapshot };
+}
+async function claimWorkbuddyGifts(fetcher, account, signal) {
+  const logs = [];
+  let earned = 0;
+  const headers = workbuddyBillingHeaders(account.credential);
+  for (const gift of [{ key: "claim-gift", name: "\u65B0\u624B\u793C\u5305" }, { key: "claim-compensation", name: "\u6D3B\u52A8\u8865\u507F" }]) {
+    const res = await workbuddyCall(fetcher, `${WORKBUDDY_BILL_BASE}/billing/meter/${gift.key}`, { method: "POST", headers, body: "{}" }, signal);
+    if (res.restricted) return { ok: false, restricted: true, earned, logs };
+    if (!res.ok) {
+      logs.push(`${gift.name}\uFF1A${res.benign403 ? "\u5DF2\u9886\u8FC7" : res.msg}`);
+      continue;
+    }
+    const credit = Number(res.data?.credit ?? res.data?.reward_credit ?? 0);
+    if (Number.isFinite(credit) && credit > 0) {
+      earned += credit;
+      logs.push(`${gift.name}\uFF1A+${credit} \u79EF\u5206`);
+    } else {
+      logs.push(`${gift.name}\uFF1A\u65E0\u5956\u52B1`);
+    }
+  }
+  return { ok: true, restricted: false, earned, logs };
+}
+async function makeupWorkbuddyStreak(fetcher, account, snapshot, signal) {
+  if (snapshot.makeupCards <= 0) return { used: false, date: "", message: "\u6CA1\u6709\u8865\u7B7E\u5361", restricted: false };
+  if (snapshot.heatmap.length === 0 || snapshot.today === "") {
+    return { used: false, date: "", message: "\u65E5\u5386\u8BFB\u4E0D\u5230\uFF0C\u4E0D\u8865\u7B7E", restricted: false };
+  }
+  const makeupSet = new Set(snapshot.makeupDates);
+  const month = snapshot.today.slice(0, 7);
+  const candidates = snapshot.heatmap.filter((cell) => cell.date.startsWith(month) && cell.date < snapshot.today && cell.score === 0 && !makeupSet.has(cell.date) && (snapshot.launchDate === "" || cell.date >= snapshot.launchDate)).sort((a, b) => a.date < b.date ? 1 : -1);
+  if (candidates.length === 0) return { used: false, date: "", message: "\u5F53\u6708\u6CA1\u6709\u53EF\u8865\u65AD\u70B9", restricted: false };
+  const target = candidates[0].date;
+  const res = await workbuddyCall(
+    fetcher,
+    `${WORKBUDDY_CHAT_BASE}/activity/growth/makeup-cards/use`,
+    { method: "POST", headers: workbuddyChatHeaders(account.credential), body: JSON.stringify({ target_date: target }) },
+    signal
+  );
+  if (res.restricted) return { used: false, date: target, message: "\u8D26\u53F7\u5DF2\u88AB\u98CE\u63A7\u9650\u5236", restricted: true };
+  if (!res.ok) return { used: false, date: target, message: `\u8865\u7B7E\u672A\u6210\u529F\uFF1A${res.msg}`, restricted: false };
+  return { used: true, date: target, message: `\u5DF2\u8865\u7B7E ${target}`, restricted: false };
+}
+async function runWorkbuddyTravel(fetcher, account, signal) {
+  const headers = workbuddyChatHeaders(account.credential);
+  const status = await workbuddyCall(fetcher, `${WORKBUDDY_CHAT_BASE}/activity/growth/buddy/travel/status`, { method: "GET", headers }, signal);
+  if (status.restricted) return { ok: false, action: "restricted", message: "\u8D26\u53F7\u5DF2\u88AB\u98CE\u63A7\u9650\u5236", credit: 0, restricted: true };
+  if (!status.ok) return { ok: false, action: "skip", message: `\u67E5\u8BE2\u65C5\u884C\u72B6\u6001\u5931\u8D25\uFF1A${status.msg}`, credit: 0, restricted: false };
+  const state = String(status.data?.state ?? "");
+  if (state === "arrived") {
+    const claim = await workbuddyCall(fetcher, `${WORKBUDDY_CHAT_BASE}/activity/growth/buddy/travel/claim`, { method: "POST", headers, body: "{}" }, signal);
+    if (claim.restricted) return { ok: false, action: "restricted", message: "\u9886\u5956\u65F6\u88AB\u98CE\u63A7\u9650\u5236", credit: 0, restricted: true };
+    if (!claim.ok) {
+      if (claim.benign403) return { ok: true, action: "skip", message: "\u6CA1\u6709\u53EF\u9886\u53D6\u7684\u65C5\u884C\u5956\u52B1", credit: 0, restricted: false };
+      return { ok: false, action: "skip", message: `\u9886\u5956\u5931\u8D25\uFF1A${claim.msg}`, credit: 0, restricted: false };
+    }
+    const credit = Number(claim.data?.reward_credit ?? 0);
+    return { ok: true, action: "claim", message: `\u65C5\u884C\u5F52\u6765\u9886\u5956 +${Number.isFinite(credit) ? credit : 0} \u79EF\u5206`, credit: Number.isFinite(credit) ? credit : 0, restricted: false };
+  }
+  if (state === "traveling") {
+    const arriveAt = Number(status.data?.arrive_at);
+    const serverNow = Number(status.data?.server_now);
+    const minutes = Number.isFinite(arriveAt) && Number.isFinite(serverNow) && arriveAt > serverNow ? Math.round((arriveAt - serverNow) / 60) : null;
+    return { ok: true, action: "traveling", message: minutes === null ? "\u732B\u732B\u65C5\u884C\u4E2D" : `\u732B\u732B\u65C5\u884C\u4E2D\uFF0C\u7EA6 ${minutes} \u5206\u949F\u540E\u5F52\u6765`, credit: 0, restricted: false };
+  }
+  if (state === "idle") {
+    let locationId = 1;
+    const config = await workbuddyCall(fetcher, `${WORKBUDDY_CHAT_BASE}/activity/growth/buddy/travel/config`, { method: "GET", headers }, signal);
+    if (config.restricted) return { ok: false, action: "restricted", message: "\u53D6\u5730\u70B9\u5217\u8868\u65F6\u88AB\u98CE\u63A7\u9650\u5236", credit: 0, restricted: true };
+    const locations = config.data?.locations;
+    if (config.ok && Array.isArray(locations) && locations.length > 0) {
+      const first = locations[0];
+      const id = Number(first?.id);
+      if (Number.isFinite(id)) locationId = id;
+    }
+    const depart = await workbuddyCall(
+      fetcher,
+      `${WORKBUDDY_CHAT_BASE}/activity/growth/buddy/travel/depart`,
+      { method: "POST", headers, body: JSON.stringify({ location_id: locationId }) },
+      signal
+    );
+    if (depart.restricted) return { ok: false, action: "restricted", message: "\u6D3E\u51FA\u65C5\u884C\u65F6\u88AB\u98CE\u63A7\u9650\u5236", credit: 0, restricted: true };
+    if (!depart.ok) {
+      if (depart.benign403) return { ok: true, action: "skip", message: "\u8FD8\u6CA1\u6709 Buddy\uFF0C\u5148\u53BB\u5B8C\u6210\u300C\u9886\u53D6\u4E00\u53EA Buddy\u300D\u4EFB\u52A1", credit: 0, restricted: false };
+      return { ok: false, action: "skip", message: `\u6D3E\u51FA\u5931\u8D25\uFF1A${depart.msg}`, credit: 0, restricted: false };
+    }
+    const name2 = String(depart.data?.location?.name ?? "");
+    return { ok: true, action: "depart", message: name2 === "" ? "\u732B\u732B\u5DF2\u51FA\u53D1" : `\u732B\u732B\u5DF2\u51FA\u53D1\u524D\u5F80\u300C${name2}\u300D`, credit: 0, restricted: false };
+  }
+  return { ok: true, action: "skip", message: `\u65C5\u884C\u72B6\u6001\u672A\u77E5\uFF08${state || "\u7A7A"}\uFF09\uFF0C\u672C\u8F6E\u8DF3\u8FC7`, credit: 0, restricted: false };
+}
+async function runWorkbuddyTasks(options) {
+  const { fetcher, home, state, accounts, signal } = options;
+  const log = options.log ?? (() => {
+  });
+  const legs = (options.legs ?? state.settings.legs).filter((leg) => state.settings.legs.includes(leg));
+  const gap = Math.max(WORKBUDDY_TASK_MIN_GAP_MS, state.settings.gapMs);
+  const summaries = [];
+  let first = true;
+  const breathe = async () => {
+    if (first) {
+      first = false;
+      return;
+    }
+    await sleep5(gap, signal);
+  };
+  for (const account of accounts) {
+    const accountState = state.accounts[account.id] ?? { frozen: false, frozenAt: 0, frozenReason: "", lastRunAt: 0, lastResult: "" };
+    state.accounts[account.id] = accountState;
+    if (accountState.frozen) {
+      log(`[${account.nickname}] \u5DF2\u51BB\u7ED3\uFF08${accountState.frozenReason || "\u98CE\u63A7"}\uFF09\uFF0C\u8DF3\u8FC7`);
+      summaries.push({ accountId: account.id, legs: [], credit: 0 });
+      continue;
+    }
+    const summary = { accountId: account.id, legs: [], credit: 0 };
+    for (const leg of legs) {
+      if (signal?.aborted === true) break;
+      await breathe();
+      const record = (ok, message2) => {
+        summary.legs.push({ leg, ok, message: message2 });
+        appendWorkbuddyTaskLog(state, { at: Date.now(), accountId: account.id, leg, ok, message: message2 });
+        log(`[${account.nickname}] ${leg}: ${message2}`);
+      };
+      if (leg === "streak") {
+        const streak = await fetchWorkbuddyStreak(fetcher, account, signal);
+        if (streak.restricted) {
+          accountState.frozen = true;
+          accountState.frozenAt = Date.now();
+          accountState.frozenReason = `streak: ${streak.msg}`;
+          record(false, `\u547D\u4E2D\u98CE\u63A7\uFF0C\u5DF2\u51BB\u7ED3\uFF1A${streak.msg}`);
+          break;
+        }
+        if (!streak.ok) {
+          record(false, `\u72B6\u6001\u67E5\u8BE2\u5931\u8D25\uFF1A${streak.msg}`);
+          continue;
+        }
+        const gift = await claimWorkbuddyGifts(fetcher, account, signal);
+        if (gift.restricted) {
+          accountState.frozen = true;
+          accountState.frozenAt = Date.now();
+          accountState.frozenReason = "streak/claim-gift: \u98CE\u63A7";
+          record(false, "\u9886\u793C\u5305\u65F6\u547D\u4E2D\u98CE\u63A7\uFF0C\u5DF2\u51BB\u7ED3");
+          break;
+        }
+        summary.credit += gift.earned;
+        let message2 = `\u8FDE\u767B ${streak.snapshot.days} \u5929\uFF0C\u8865\u7B7E\u5361 ${streak.snapshot.makeupCards} \u5F20`;
+        if (gift.logs.length > 0) message2 += `\uFF1B${gift.logs.join("\uFF1B")}`;
+        const makeup = await makeupWorkbuddyStreak(fetcher, account, streak.snapshot, signal);
+        if (makeup.restricted) {
+          accountState.frozen = true;
+          accountState.frozenAt = Date.now();
+          accountState.frozenReason = "streak/makeup: \u98CE\u63A7";
+          record(false, "\u8865\u7B7E\u65F6\u547D\u4E2D\u98CE\u63A7\uFF0C\u5DF2\u51BB\u7ED3");
+          break;
+        }
+        if (makeup.used) message2 += `\uFF1B${makeup.message}`;
+        record(true, message2);
+        continue;
+      }
+      if (leg === "travel") {
+        const travel = await runWorkbuddyTravel(fetcher, account, signal);
+        if (travel.restricted) {
+          accountState.frozen = true;
+          accountState.frozenAt = Date.now();
+          accountState.frozenReason = `travel: ${travel.message}`;
+          record(false, `${travel.message}\uFF08\u5DF2\u51BB\u7ED3\uFF09`);
+          break;
+        }
+        summary.credit += travel.credit;
+        record(travel.ok, travel.message);
+        continue;
+      }
+      record(false, `\u8BE5\u4EFB\u52A1\u817F\u5728 P1 \u672A\u5B9E\u73B0\uFF08${leg}\uFF09`);
+    }
+    accountState.lastRunAt = Date.now();
+    accountState.lastResult = summary.legs.map((item) => `${item.leg}:${item.ok ? "ok" : "fail"}`).join(" ") || "\u8DF3\u8FC7";
+    summaries.push(summary);
+    saveWorkbuddyTasksState(home, state);
+  }
+  saveWorkbuddyTasksState(home, state);
+  return summaries;
+}
+
 // vendor/channel-pack/src/channel-pack-rpc.ts
 init_commandcode_auth();
 
@@ -63937,10 +64438,10 @@ async function importBackup(credentials, pool, raw) {
 
 // vendor/channel-pack/src/opencode-rpc.ts
 import { credentialRef as credentialRef13 } from "@deepseek-ai/dsh-credentials";
-import { randomBytes as randomBytes10 } from "node:crypto";
+import { randomBytes as randomBytes11 } from "node:crypto";
 
 // vendor/channel-pack/src/opencode-auth.ts
-import { randomBytes as randomBytes9 } from "node:crypto";
+import { randomBytes as randomBytes10 } from "node:crypto";
 function newAccountFingerprint(apiKey) {
   return { projectId: deriveProjectId(apiKey, 0), generation: 0 };
 }
@@ -63972,8 +64473,8 @@ function isAnonymousCredential(apiKey) {
 async function ensureDefaultAnonymousSlot(addEntry, writeCredential, listEntries, alreadyHasAnonymous) {
   try {
     if (alreadyHasAnonymous()) return "";
-    const id = `${OPENCODE.id}-anon-${randomBytes9(3).toString("hex")}`;
-    const refName = `OPENCODE_ANON_${randomBytes9(4).toString("hex").toUpperCase()}`;
+    const id = `${OPENCODE.id}-anon-${randomBytes10(3).toString("hex")}`;
+    const refName = `OPENCODE_ANON_${randomBytes10(4).toString("hex").toUpperCase()}`;
     await writeCredential(refName, JSON.stringify({
       api_key: OPENCODE.anonymousKey,
       nickname: "\u533F\u540D\u901A\u9053"
@@ -64040,8 +64541,8 @@ async function handleOpencodeRpc(ctx, pool, method, payload) {
       }
       case "opencode.addAnonymous": {
         const req = call.payload;
-        const id = `${OPENCODE.id}-anon-${randomBytes10(3).toString("hex")}`;
-        const refName = `OPENCODE_ANON_${randomBytes10(4).toString("hex").toUpperCase()}`;
+        const id = `${OPENCODE.id}-anon-${randomBytes11(3).toString("hex")}`;
+        const refName = `OPENCODE_ANON_${randomBytes11(4).toString("hex").toUpperCase()}`;
         const count2 = pool.listAccountsByProvider(OPENCODE.id).filter((a) => a.id.startsWith(`${OPENCODE.id}-anon-`)).length;
         const nickname = typeof req?.nickname === "string" && req.nickname.trim().length > 0 ? req.nickname.trim() : `\u533F\u540D\u901A\u9053 ${count2 + 1}`;
         await ctx.credentials.set(credentialRef13(refName), JSON.stringify({
@@ -64122,15 +64623,15 @@ async function handleOpencodeRpc(ctx, pool, method, payload) {
 }
 
 // vendor/channel-pack/src/custom-endpoints-store.ts
-import { chmodSync, existsSync as existsSync9, mkdirSync as mkdirSync7, readFileSync as readFileSync10, renameSync as renameSync6, writeFileSync as writeFileSync8 } from "node:fs";
-import { randomBytes as randomBytes11 } from "node:crypto";
-import { join as join8 } from "node:path";
+import { chmodSync as chmodSync2, existsSync as existsSync10, mkdirSync as mkdirSync8, readFileSync as readFileSync11, renameSync as renameSync7, writeFileSync as writeFileSync9 } from "node:fs";
+import { randomBytes as randomBytes12 } from "node:crypto";
+import { join as join9 } from "node:path";
 var CUSTOM_ENDPOINTS_FILE = "custom-endpoints.json";
 var SCHEMA4 = "dsh-codearts-auth/custom-endpoints/v1";
 var DEFAULT_STICKY_LIMIT = 10;
 var ANTHROPIC_DEFAULT_MAX_TOKENS = 4096;
 function newCustomEndpointId() {
-  return `custom-${randomBytes11(4).toString("hex")}`;
+  return `custom-${randomBytes12(4).toString("hex")}`;
 }
 function normalizeBaseUrl2(raw) {
   if (typeof raw !== "string") return void 0;
@@ -64157,7 +64658,7 @@ function normalizeKeys(raw) {
     if (seen.has(key)) continue;
     seen.add(key);
     const entry = {
-      id: typeof rec.id === "string" && rec.id.trim() !== "" ? rec.id.trim() : `key-${randomBytes11(4).toString("hex")}`,
+      id: typeof rec.id === "string" && rec.id.trim() !== "" ? rec.id.trim() : `key-${randomBytes12(4).toString("hex")}`,
       key,
       enabled: rec.enabled !== false
     };
@@ -64223,19 +64724,19 @@ function normalizeCustomEndpoints(raw) {
 }
 function loadCustomEndpoints(home) {
   if (home === void 0 || home === "") return [];
-  const path2 = join8(home, "channel-pack", CUSTOM_ENDPOINTS_FILE);
-  if (!existsSync9(path2)) return [];
-  return normalizeCustomEndpoints(JSON.parse(readFileSync10(path2, "utf-8")));
+  const path2 = join9(home, "channel-pack", CUSTOM_ENDPOINTS_FILE);
+  if (!existsSync10(path2)) return [];
+  return normalizeCustomEndpoints(JSON.parse(readFileSync11(path2, "utf-8")));
 }
 function saveCustomEndpoints(home, rows) {
-  const dir = join8(home, "channel-pack");
-  mkdirSync7(dir, { recursive: true });
-  const path2 = join8(dir, CUSTOM_ENDPOINTS_FILE);
+  const dir = join9(home, "channel-pack");
+  mkdirSync8(dir, { recursive: true });
+  const path2 = join9(dir, CUSTOM_ENDPOINTS_FILE);
   const tmp = `${path2}.${process.pid}.tmp`;
-  writeFileSync8(tmp, JSON.stringify({ schema: SCHEMA4, endpoints: rows }, null, 2), { encoding: "utf-8", mode: 384 });
-  renameSync6(tmp, path2);
+  writeFileSync9(tmp, JSON.stringify({ schema: SCHEMA4, endpoints: rows }, null, 2), { encoding: "utf-8", mode: 384 });
+  renameSync7(tmp, path2);
   try {
-    chmodSync(path2, 384);
+    chmodSync2(path2, 384);
   } catch {
   }
 }
@@ -64770,8 +65271,8 @@ var CustomEndpointAdapter = class extends LlmAdapter13 {
 };
 
 // vendor/channel-pack/src/badge-preferences.ts
-import { existsSync as existsSync10, mkdirSync as mkdirSync8, readFileSync as readFileSync11, renameSync as renameSync7, writeFileSync as writeFileSync9 } from "node:fs";
-import { join as join9 } from "node:path";
+import { existsSync as existsSync11, mkdirSync as mkdirSync9, readFileSync as readFileSync12, renameSync as renameSync8, writeFileSync as writeFileSync10 } from "node:fs";
+import { join as join10 } from "node:path";
 var BADGE_PREFERENCES_FILE = "ui-preferences.json";
 var BADGE_PREFERENCES = ["auto", "subscription", "credits"];
 var DEFAULT_BADGE_PREFERENCE = "auto";
@@ -64796,8 +65297,8 @@ var FilePreferenceStore = class {
   kind = "file";
   load() {
     try {
-      if (!existsSync10(this.path)) return DEFAULT_BADGE_PREFERENCE;
-      const parsed = JSON.parse(readFileSync11(this.path, "utf-8"));
+      if (!existsSync11(this.path)) return DEFAULT_BADGE_PREFERENCE;
+      const parsed = JSON.parse(readFileSync12(this.path, "utf-8"));
       return sanitizeBadgePreference(preferenceFieldOf(parsed));
     } catch (error) {
       this.logger?.warn(`[channel-pack] \u8BFB\u53D6 ${this.path} \u5931\u8D25\uFF0C\u7528\u91CF\u5FBD\u6807\u504F\u597D\u6309\u9ED8\u8BA4\u503C\u5904\u7406: ${String(error)}`);
@@ -64805,10 +65306,10 @@ var FilePreferenceStore = class {
     }
   }
   async save(preference) {
-    mkdirSync8(join9(this.path, ".."), { recursive: true });
+    mkdirSync9(join10(this.path, ".."), { recursive: true });
     const tmp = `${this.path}.${process.pid}.tmp`;
-    writeFileSync9(tmp, JSON.stringify({ schema: SCHEMA5, badgePreference: preference }, null, 2), "utf-8");
-    renameSync7(tmp, this.path);
+    writeFileSync10(tmp, JSON.stringify({ schema: SCHEMA5, badgePreference: preference }, null, 2), "utf-8");
+    renameSync8(tmp, this.path);
   }
 };
 var SCHEMA5 = "dsh-codearts-auth/ui-preferences/v1";
@@ -64823,7 +65324,7 @@ function createBadgePreferenceStore(ctx) {
     ctx.logger?.warn?.("[channel-pack] \u65E0\u6CD5\u5B9A\u4F4D DSH home\uFF0C\u7528\u91CF\u5FBD\u6807\u504F\u597D\u4EC5\u5B58\u5728\u4E8E\u5185\u5B58\u4E2D");
     return new MemoryPreferenceStore();
   }
-  return new FilePreferenceStore(join9(home, "channel-pack", BADGE_PREFERENCES_FILE), ctx.logger);
+  return new FilePreferenceStore(join10(home, "channel-pack", BADGE_PREFERENCES_FILE), ctx.logger);
 }
 
 // vendor/channel-pack/src/badge-subscription.ts
@@ -65004,8 +65505,8 @@ function isAllFailed(snapshot) {
 }
 
 // vendor/channel-pack/src/auto-checkin.ts
-import { existsSync as existsSync11, mkdirSync as mkdirSync9, readFileSync as readFileSync12, renameSync as renameSync8, writeFileSync as writeFileSync10 } from "node:fs";
-import { join as join10 } from "node:path";
+import { existsSync as existsSync12, mkdirSync as mkdirSync10, readFileSync as readFileSync13, renameSync as renameSync9, writeFileSync as writeFileSync11 } from "node:fs";
+import { join as join11 } from "node:path";
 var AUTO_CHECKIN_FILE = "auto-checkin.json";
 var SCHEMA6 = "dsh-codearts-auth/auto-checkin/v2";
 var DEFAULT_AUTO_CHECKIN = {
@@ -65225,17 +65726,17 @@ var FileAutoCheckinStore = class {
   kind = "file";
   load() {
     try {
-      if (!existsSync11(this.path)) return { ...DEFAULT_AUTO_CHECKIN };
-      return sanitizeAutoCheckin(JSON.parse(readFileSync12(this.path, "utf-8")));
+      if (!existsSync12(this.path)) return { ...DEFAULT_AUTO_CHECKIN };
+      return sanitizeAutoCheckin(JSON.parse(readFileSync13(this.path, "utf-8")));
     } catch (error) {
       this.logger?.warn(`[channel-pack] \u8BFB\u53D6 ${this.path} \u5931\u8D25\uFF0C\u81EA\u52A8\u7B7E\u5230\u6309\u9ED8\u8BA4\u8BBE\u7F6E\uFF08\u5F00\u542F\uFF09\u5904\u7406: ${String(error)}`);
       return { ...DEFAULT_AUTO_CHECKIN };
     }
   }
   async save(doc) {
-    mkdirSync9(join10(this.path, ".."), { recursive: true });
+    mkdirSync10(join11(this.path, ".."), { recursive: true });
     const tmp = `${this.path}.${process.pid}.tmp`;
-    writeFileSync10(tmp, JSON.stringify({
+    writeFileSync11(tmp, JSON.stringify({
       schema: SCHEMA6,
       enabled: doc.enabled,
       lastDate: doc.lastDate,
@@ -65251,7 +65752,7 @@ var FileAutoCheckinStore = class {
       resultsDay: doc.resultsDay,
       dismissedRunAt: doc.dismissedRunAt
     }, null, 2), "utf-8");
-    renameSync8(tmp, this.path);
+    renameSync9(tmp, this.path);
   }
 };
 function createAutoCheckinStore(ctx) {
@@ -65260,7 +65761,7 @@ function createAutoCheckinStore(ctx) {
     ctx.logger?.warn?.("[channel-pack] \u65E0\u6CD5\u5B9A\u4F4D DSH home\uFF0C\u81EA\u52A8\u7B7E\u5230\u5F00\u5173\u4EC5\u5B58\u5728\u4E8E\u5185\u5B58\u4E2D");
     return new MemoryAutoCheckinStore();
   }
-  return new FileAutoCheckinStore(join10(home, "channel-pack", AUTO_CHECKIN_FILE), ctx.logger);
+  return new FileAutoCheckinStore(join11(home, "channel-pack", AUTO_CHECKIN_FILE), ctx.logger);
 }
 function emptyTotals2() {
   return { providers: 0, claimed: 0, totalCredit: 0, totalByUnit: { token: 0, credit: 0 }, alreadyClaimed: 0, extended: 0, inactive: 0, failed: 0, coversToday: 0, skipped: 0, errors: 0, givenUp: 0 };
@@ -65933,6 +66434,7 @@ function registerChannelPackEndpoints(ctx, pool, codearts, buddy, workbuddy, qod
     ctx.logger.warn("[channel-pack] connection.fetch not available, RPC endpoints not registered");
     return;
   }
+  let workbuddyTasksRunning = false;
   const qoderFamily = [
     { product: QODER, auth: qoder },
     { product: QODER_CN, auth: qoderCn },
@@ -66893,6 +67395,111 @@ function registerChannelPackEndpoints(ctx, pool, codearts, buddy, workbuddy, qod
       // 整表替换语义（与 combos 的整表一致）：save 是唯一写路径，含添加/
       // 删除/改名/改策略。id 缺失的条目视为**新增**（分配 custom-<hex>）；
       // 内存里已有、但本次没带上的条目视为**删除**。
+      /**
+       * WorkBuddy 任务自动化（P1：连签 + 猫猫旅行）的 RPC 面。
+       *
+       * 设计取舍：**只读与只写分离** —— `status` 绝不触发上游请求（面板挂载就调它），
+       * 一切真实动作必须显式走 `run`。自动化有真实副作用，不能因为「打开了页面」
+       * 就给上游发请求。
+       */
+      case "workbuddy.tasks.status": {
+        const home = resolveChannelPackHome(ctx);
+        if (home === void 0) return { ok: false, error: { code: "internal", message: "\u5B9A\u4F4D\u4E0D\u5230\u63D2\u4EF6\u6570\u636E\u76EE\u5F55" } };
+        const state = loadWorkbuddyTasksState(home);
+        const accounts = pool.listAccountsByProvider("workbuddy").map((entry) => ({
+          id: entry.id,
+          nickname: entry.nickname,
+          enabled: entry.enabled,
+          ...state.accounts[entry.id] ?? { frozen: false, frozenAt: 0, frozenReason: "", lastRunAt: 0, lastResult: "" }
+        }));
+        return {
+          ok: true,
+          value: {
+            settings: state.settings,
+            accounts,
+            logs: state.runs.slice(-50),
+            legs: WORKBUDDY_TASK_LEGS,
+            implementedLegs: WORKBUDDY_TASK_IMPLEMENTED_LEGS,
+            minGapMs: WORKBUDDY_TASK_MIN_GAP_MS
+          }
+        };
+      }
+      case "workbuddy.tasks.save": {
+        const home = resolveChannelPackHome(ctx);
+        if (home === void 0) return { ok: false, error: { code: "internal", message: "\u5B9A\u4F4D\u4E0D\u5230\u63D2\u4EF6\u6570\u636E\u76EE\u5F55" } };
+        const req = payload ?? {};
+        const current = loadWorkbuddyTasksState(home);
+        const incomingLegs = req.settings?.legs;
+        if (Array.isArray(incomingLegs)) {
+          const unknown = incomingLegs.filter((leg) => !WORKBUDDY_TASK_LEGS.includes(String(leg)));
+          if (unknown.length > 0) {
+            return { ok: false, error: { code: "bad-request", message: `\u672A\u77E5\u4EFB\u52A1\u817F\uFF1A${unknown.map(String).join(",")}` } };
+          }
+        }
+        const next = normalizeWorkbuddyTasksState({ ...current, settings: { ...current.settings, ...req.settings ?? {} } });
+        saveWorkbuddyTasksState(home, next);
+        return { ok: true, value: { settings: next.settings } };
+      }
+      case "workbuddy.tasks.run": {
+        const home = resolveChannelPackHome(ctx);
+        if (home === void 0) return { ok: false, error: { code: "internal", message: "\u5B9A\u4F4D\u4E0D\u5230\u63D2\u4EF6\u6570\u636E\u76EE\u5F55" } };
+        if (workbuddyTasksRunning) {
+          return { ok: false, error: { code: "busy", message: "\u4E0A\u4E00\u8F6E\u8FD8\u5728\u8DD1\uFF0C\u7B49\u5B83\u7ED3\u675F" } };
+        }
+        const state = loadWorkbuddyTasksState(home);
+        const req = payload ?? {};
+        const wanted = Array.isArray(req.accounts) && req.accounts.length > 0 ? new Set(req.accounts.map(String)) : void 0;
+        const legs = Array.isArray(req.legs) && req.legs.length > 0 ? req.legs.map(String).filter((leg) => true) : void 0;
+        const handles = [];
+        for (const entry of pool.listAccountsByProvider("workbuddy")) {
+          if (entry.enabled === false) continue;
+          if (wanted !== void 0 && !wanted.has(entry.id)) continue;
+          const resolved = await ctx.credentials.resolve(credentialRef14(entry.credentialRef));
+          if (!resolved) continue;
+          try {
+            handles.push({ id: entry.id, nickname: entry.nickname ?? entry.id, credential: JSON.parse(resolved.value) });
+          } catch {
+          }
+        }
+        workbuddyTasksRunning = true;
+        try {
+          const summaries = await runWorkbuddyTasks({
+            fetcher: directFetch,
+            home,
+            state,
+            accounts: handles,
+            ...legs === void 0 ? {} : { legs },
+            log: (line2) => ctx.logger.info(`[channel-pack] ${line2}`)
+          });
+          return { ok: true, value: { summaries, settings: state.settings } };
+        } finally {
+          workbuddyTasksRunning = false;
+        }
+      }
+      case "workbuddy.tasks.setFrozen": {
+        const home = resolveChannelPackHome(ctx);
+        if (home === void 0) return { ok: false, error: { code: "internal", message: "\u5B9A\u4F4D\u4E0D\u5230\u63D2\u4EF6\u6570\u636E\u76EE\u5F55" } };
+        const req = payload ?? {};
+        const accountId = typeof req.accountId === "string" ? req.accountId.trim() : "";
+        if (accountId === "") return { ok: false, error: { code: "bad-request", message: "\u7F3A\u5C11 accountId" } };
+        if (typeof req.frozen !== "boolean") return { ok: false, error: { code: "bad-request", message: "frozen \u5FC5\u987B\u662F\u5E03\u5C14\u503C" } };
+        const state = loadWorkbuddyTasksState(home);
+        const entry = state.accounts[accountId] ?? { frozen: false, frozenAt: 0, frozenReason: "", lastRunAt: 0, lastResult: "" };
+        entry.frozen = req.frozen;
+        entry.frozenAt = req.frozen ? Date.now() : 0;
+        entry.frozenReason = req.frozen ? "\u624B\u52A8\u51BB\u7ED3" : "";
+        state.accounts[accountId] = entry;
+        saveWorkbuddyTasksState(home, state);
+        return { ok: true, value: { accountId, frozen: entry.frozen } };
+      }
+      case "workbuddy.tasks.logs": {
+        const home = resolveChannelPackHome(ctx);
+        if (home === void 0) return { ok: false, error: { code: "internal", message: "\u5B9A\u4F4D\u4E0D\u5230\u63D2\u4EF6\u6570\u636E\u76EE\u5F55" } };
+        const req = payload ?? {};
+        const limit = Number.isFinite(Number(req.limit)) ? Math.min(200, Math.max(1, Math.trunc(Number(req.limit)))) : 50;
+        const state = loadWorkbuddyTasksState(home);
+        return { ok: true, value: { logs: state.runs.slice(-limit) } };
+      }
       case "customEndpoints.list": {
         const cfg = config.customEndpoints;
         if (cfg === void 0) {
@@ -68890,24 +69497,24 @@ async function probeCustomEndpoint(endpoint, fetchImpl) {
 
 // vendor/channel-pack/src/openai-gateway/server.ts
 import { createServer as createServer6 } from "node:http";
-import { randomUUID as randomUUID13 } from "node:crypto";
+import { randomUUID as randomUUID14 } from "node:crypto";
 import { homedir as homedir5 } from "node:os";
-import { join as join12 } from "node:path";
+import { join as join13 } from "node:path";
 
 // vendor/channel-pack/src/openai-gateway/auth.ts
-import { mkdirSync as mkdirSync10, readFileSync as readFileSync13, renameSync as renameSync9, writeFileSync as writeFileSync11, existsSync as existsSync12 } from "node:fs";
-import { randomBytes as randomBytes12 } from "node:crypto";
-import { join as join11 } from "node:path";
+import { mkdirSync as mkdirSync11, readFileSync as readFileSync14, renameSync as renameSync10, writeFileSync as writeFileSync12, existsSync as existsSync13 } from "node:fs";
+import { randomBytes as randomBytes13 } from "node:crypto";
+import { join as join12 } from "node:path";
 var KEY_FILE = "api-key";
 var KEY_PATTERN2 = /^[A-Za-z0-9_-]{43}$/;
 function loadOrCreateApiKey(home, env = process.env) {
   const configured = env.DSH_OPENAI_GATEWAY_API_KEY?.trim();
   if (configured) return { value: configured, fromEnv: true, path: null };
-  const directory = join11(home, "openai-gateway");
-  const path2 = join11(directory, KEY_FILE);
+  const directory = join12(home, "openai-gateway");
+  const path2 = join12(directory, KEY_FILE);
   let stored;
   try {
-    stored = readFileSync13(path2, "utf8").trim();
+    stored = readFileSync14(path2, "utf8").trim();
   } catch {
   }
   if (stored) {
@@ -68916,15 +69523,15 @@ function loadOrCreateApiKey(home, env = process.env) {
       `\u7F51\u5173\u5BC6\u94A5\u6587\u4EF6\u5185\u5BB9\u5F02\u5E38\uFF08\u4E0D\u662F\u672C\u63D2\u4EF6\u751F\u6210\u7684\u5F62\u6001\uFF09\uFF1A${path2}\u3002\u53EF\u80FD\u662F\u88AB\u624B\u5DE5\u7F16\u8F91\u6216\u88AB\u5176\u5B83\u7A0B\u5E8F\u6539\u5199\uFF1B\u672C\u63D2\u4EF6\u4E0D\u4F1A\u9759\u9ED8\u66F4\u6362\u5B83\uFF0C\u5426\u5219\u5DF2\u914D\u7F6E\u7684\u5BA2\u6237\u7AEF\u4F1A\u5168\u90E8\u5931\u6548\u3002\u5982\u9700\u66F4\u6362\uFF1A\u5220\u9664\u8BE5\u6587\u4EF6\u540E\u91CD\u542F DSH\uFF08\u4F1A\u91CD\u65B0\u751F\u6210\uFF09\uFF0C\u6216\u6539\u7528 DSH_OPENAI_GATEWAY_API_KEY \u73AF\u5883\u53D8\u91CF\u3002`
     );
   }
-  const key = randomBytes12(32).toString("base64url");
-  mkdirSync10(directory, { recursive: true });
+  const key = randomBytes13(32).toString("base64url");
+  mkdirSync11(directory, { recursive: true });
   const temporary = `${path2}.${process.pid}.${Date.now()}.tmp`;
-  writeFileSync11(temporary, key, { encoding: "utf8", mode: 384 });
+  writeFileSync12(temporary, key, { encoding: "utf8", mode: 384 });
   try {
-    renameSync9(temporary, path2);
+    renameSync10(temporary, path2);
   } catch (error) {
-    if (existsSync12(path2)) {
-      const existing = readFileSync13(path2, "utf8").trim();
+    if (existsSync13(path2)) {
+      const existing = readFileSync14(path2, "utf8").trim();
       if (KEY_PATTERN2.test(existing)) return { value: existing, fromEnv: false, path: path2 };
     }
     throw error;
@@ -68933,7 +69540,7 @@ function loadOrCreateApiKey(home, env = process.env) {
 }
 
 // vendor/channel-pack/src/openai-gateway/messages.ts
-import { randomUUID as randomUUID10 } from "node:crypto";
+import { randomUUID as randomUUID11 } from "node:crypto";
 import { ReasoningEffortId as ReasoningEffortId12 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/openai-gateway/images.ts
@@ -69128,7 +69735,7 @@ function gatewaySource() {
   return { kind: "plugin:dsh-openai-gateway" };
 }
 function createGatewayMessage(role, content, source) {
-  return { id: randomUUID10(), role, content, source };
+  return { id: randomUUID11(), role, content, source };
 }
 function convertToolCalls(raw) {
   if (!Array.isArray(raw)) throw new OpenAiGatewayError("assistant.tool_calls must be an array");
@@ -69292,11 +69899,11 @@ function findCaseInsensitiveSuggestion(requested, catalog) {
 }
 
 // vendor/channel-pack/src/openai-gateway/responses.ts
-import { createHash as createHash9, randomUUID as randomUUID12 } from "node:crypto";
+import { createHash as createHash9, randomUUID as randomUUID13 } from "node:crypto";
 import { ReasoningEffortId as ReasoningEffortId13 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/openai-gateway/stream.ts
-import { randomUUID as randomUUID11 } from "node:crypto";
+import { randomUUID as randomUUID12 } from "node:crypto";
 
 // vendor/channel-pack/src/openai-gateway/usage.ts
 function count(value) {
@@ -69431,7 +70038,7 @@ function consumeChunk(state, chunk) {
       return void 0;
   }
 }
-async function* toOpenAiSse(chunks, requestId = `chatcmpl-${randomUUID11()}`, model, suggest) {
+async function* toOpenAiSse(chunks, requestId = `chatcmpl-${randomUUID12()}`, model, suggest) {
   const state = { content: "", reasoning: "", tools: /* @__PURE__ */ new Map() };
   try {
     for await (const chunk of chunks) {
@@ -69489,7 +70096,7 @@ async function* toOpenAiSse(chunks, requestId = `chatcmpl-${randomUUID11()}`, mo
     yield "data: [DONE]\n\n";
   }
 }
-async function collectOpenAiCompletion(chunks, requestId = `chatcmpl-${randomUUID11()}`, model, suggest) {
+async function collectOpenAiCompletion(chunks, requestId = `chatcmpl-${randomUUID12()}`, model, suggest) {
   const state = { content: "", reasoning: "", tools: /* @__PURE__ */ new Map() };
   try {
     for await (const chunk of chunks) {
@@ -69832,7 +70439,7 @@ async function toResponsesGenerateOptions(body, signal, reasoningEffortOverride,
   };
 }
 function hexId() {
-  return randomUUID12().replaceAll("-", "");
+  return randomUUID13().replaceAll("-", "");
 }
 function itemId(kind) {
   if (kind === "reasoning") return `rs_${hexId()}`;
@@ -70344,7 +70951,7 @@ function authorized(request2, key) {
   return typeof value === "string" && value === `Bearer ${key}`;
 }
 function getHome(options) {
-  return options.home ?? options.env?.DSH_HOME ?? process.env.DSH_HOME ?? join12(homedir5(), ".dsh");
+  return options.home ?? options.env?.DSH_HOME ?? process.env.DSH_HOME ?? join13(homedir5(), ".dsh");
 }
 function createOpenAiGateway(options) {
   const env = options.env ?? process.env;
@@ -70522,7 +71129,7 @@ function createOpenAiGateway(options) {
       });
       const stream = options.llm.stream(markGatewayChannel(generate));
       const fullId = `${route.provider}/${route.model}`;
-      const responseId = `resp_${randomUUID13().replaceAll("-", "")}`;
+      const responseId = `resp_${randomUUID14().replaceAll("-", "")}`;
       if (body.stream === true) {
         writeSseHead(response);
         for await (const event of toResponsesSse(stream, responseId, fullId, body, makeSuggestion(fullId))) {
@@ -70850,8 +71457,8 @@ function installLoopResume(ctx) {
 }
 
 // vendor/channel-pack/src/token-ledger-store.ts
-import { existsSync as existsSync13, mkdirSync as mkdirSync11, readFileSync as readFileSync14, renameSync as renameSync10, writeFileSync as writeFileSync12 } from "node:fs";
-import { join as join13 } from "node:path";
+import { existsSync as existsSync14, mkdirSync as mkdirSync12, readFileSync as readFileSync15, renameSync as renameSync11, writeFileSync as writeFileSync13 } from "node:fs";
+import { join as join14 } from "node:path";
 var TOKEN_LEDGER_FILE = "token-ledger.json";
 var TOKEN_LEDGER_DAYS = 90;
 var TOKEN_LEDGER_FLUSH_MS = 2e3;
@@ -70900,8 +71507,8 @@ var FileLedgerStore = class {
   readFile() {
     const out = /* @__PURE__ */ new Map();
     try {
-      if (!existsSync13(this.path)) return out;
-      const parsed = JSON.parse(readFileSync14(this.path, "utf-8"));
+      if (!existsSync14(this.path)) return out;
+      const parsed = JSON.parse(readFileSync15(this.path, "utf-8"));
       if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return out;
       const record = parsed;
       if (typeof record.days !== "object" || record.days === null || Array.isArray(record.days)) return out;
@@ -70992,7 +71599,7 @@ var FileLedgerStore = class {
    */
   flush() {
     try {
-      mkdirSync11(join13(this.path, ".."), { recursive: true });
+      mkdirSync12(join14(this.path, ".."), { recursive: true });
       const merged = this.readFile();
       let hasDelta = false;
       for (const [day2, buckets] of this.days) {
@@ -71020,8 +71627,8 @@ var FileLedgerStore = class {
         days[day2] = Object.fromEntries(buckets);
       }
       const tmp = `${this.path}.${process.pid}.tmp`;
-      writeFileSync12(tmp, JSON.stringify({ schema: SCHEMA7, days }, null, 2), "utf-8");
-      renameSync10(tmp, this.path);
+      writeFileSync13(tmp, JSON.stringify({ schema: SCHEMA7, days }, null, 2), "utf-8");
+      renameSync11(tmp, this.path);
       this.written = cloneDays(this.days);
     } catch (error) {
       this.logger?.warn(`[channel-pack] \u5199\u5165 ${this.path} \u5931\u8D25\uFF08\u672C\u6B21\u7EDF\u8BA1\u4E0D\u5165\u76D8\uFF09: ${String(error)}`);
@@ -71081,7 +71688,7 @@ function createTokenLedgerStore(ctx) {
     ctx.logger?.warn?.("[channel-pack] \u65E0\u6CD5\u5B9A\u4F4D DSH home\uFF0CToken \u7528\u91CF\u5386\u53F2\u4EC5\u5B58\u5728\u4E8E\u5185\u5B58\u4E2D");
     return new MemoryLedgerStore();
   }
-  return new FileLedgerStore(join13(home, "channel-pack", TOKEN_LEDGER_FILE), ctx.logger);
+  return new FileLedgerStore(join14(home, "channel-pack", TOKEN_LEDGER_FILE), ctx.logger);
 }
 
 // vendor/channel-pack/src/buddy-balance-selector.ts
@@ -71258,7 +71865,7 @@ import { Service as Service10 } from "@deepseek-ai/cordis";
 import { credentialRef as credentialRef15 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/minimax-oauth.ts
-import { createHash as createHash10, randomBytes as randomBytes13 } from "node:crypto";
+import { createHash as createHash10, randomBytes as randomBytes14 } from "node:crypto";
 var MinimaxLoginCancelledError = class extends Error {
   constructor(message2 = "\u7528\u6237\u53D6\u6D88\u4E86 MiniMax \u6388\u6743") {
     super(message2);
@@ -71357,7 +71964,7 @@ function parseMinimaxTokenGrant(payload, previousRefreshToken, product = MINIMAX
   };
 }
 function createMinimaxPkce() {
-  const codeVerifier = randomBytes13(32).toString("base64url");
+  const codeVerifier = randomBytes14(32).toString("base64url");
   const codeChallenge = createHash10("sha256").update(codeVerifier, "ascii").digest("base64url");
   return { codeVerifier, codeChallenge };
 }
@@ -71381,7 +71988,7 @@ async function startMinimaxDeviceAuthorization(fetcher = fetch, product = MINIMA
 }
 async function pollMinimaxDeviceToken(auth, options = {}) {
   const fetcher = options.fetcher ?? fetch;
-  const sleep5 = options.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+  const sleep6 = options.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   const now = options.now ?? Date.now;
   const product = options.product ?? MINIMAX;
   const deadline = now() + auth.expiresInSec * 1e3;
@@ -71402,12 +72009,12 @@ async function pollMinimaxDeviceToken(auth, options = {}) {
     const status = nonEmptyString3(record.status);
     const error = nonEmptyString3(record.error);
     if (response.ok && status === "pending") {
-      await sleep5(intervalMs);
+      await sleep6(intervalMs);
       continue;
     }
     if (response.ok && status === "slow_down") {
       intervalMs += 5e3;
-      await sleep5(intervalMs);
+      await sleep6(intervalMs);
       continue;
     }
     if (response.ok && (status === "denied" || status === "access_denied")) {
@@ -71417,12 +72024,12 @@ async function pollMinimaxDeviceToken(auth, options = {}) {
       throw new MinimaxLoginExpiredError();
     }
     if (error === "authorization_pending") {
-      await sleep5(intervalMs);
+      await sleep6(intervalMs);
       continue;
     }
     if (error === "slow_down") {
       intervalMs += 5e3;
-      await sleep5(intervalMs);
+      await sleep6(intervalMs);
       continue;
     }
     if (response.ok) return parseMinimaxTokenGrant(body, void 0, product);
@@ -72469,7 +73076,7 @@ import { credentialRef as credentialRef16 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/antigravity-oauth.ts
 import { createServer as createServer7 } from "node:http";
-import { randomBytes as randomBytes14 } from "node:crypto";
+import { randomBytes as randomBytes15 } from "node:crypto";
 var ANTIGRAVITY_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 var ANTIGRAVITY_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 var ANTIGRAVITY_USERINFO_ENDPOINT = "https://www.googleapis.com/oauth2/v2/userinfo";
@@ -72709,7 +73316,7 @@ async function listenCallback(handler, preferredPort) {
   return attempt(preferredPort);
 }
 async function startGeminiOAuthFlow(options = {}) {
-  const state = randomBytes14(16).toString("hex");
+  const state = randomBytes15(16).toString("hex");
   let resolveCode = () => {
   };
   let rejectCode = () => {
@@ -73174,8 +73781,8 @@ var AntigravityAuth = class extends Service11 {
 
 // vendor/channel-pack/src/antigravity-sigstore.ts
 import { createHash as createHash11 } from "node:crypto";
-import { existsSync as existsSync14, mkdirSync as mkdirSync12, readFileSync as readFileSync15, renameSync as renameSync11, writeFileSync as writeFileSync13 } from "node:fs";
-import { dirname as dirname2, join as join14 } from "node:path";
+import { existsSync as existsSync15, mkdirSync as mkdirSync13, readFileSync as readFileSync16, renameSync as renameSync12, writeFileSync as writeFileSync14 } from "node:fs";
+import { dirname as dirname3, join as join15 } from "node:path";
 var ANTIGRAVITY_SIG_FILE = "antigravity-sigs.json";
 var ANTIGRAVITY_SIG_MAX_ENTRIES = 2e3;
 var SIG_KEY_BODY_LIMIT = 512;
@@ -73284,10 +73891,10 @@ var AntigravitySigStore = class {
       2
     );
     try {
-      mkdirSync12(dirname2(this.path), { recursive: true });
+      mkdirSync13(dirname3(this.path), { recursive: true });
       const tmp = `${this.path}.tmp`;
-      writeFileSync13(tmp, payload, "utf-8");
-      renameSync11(tmp, this.path);
+      writeFileSync14(tmp, payload, "utf-8");
+      renameSync12(tmp, this.path);
     } catch (error) {
       this.logger?.warn(`[antigravity] \u7B7E\u540D\u7F13\u5B58\u5199\u5165\u5931\u8D25\uFF08\u4E0D\u5F71\u54CD\u63A8\u7406\uFF09: ${String(error)}`);
     }
@@ -73297,8 +73904,8 @@ var AntigravitySigStore = class {
     const out = /* @__PURE__ */ new Map();
     if (this.path === void 0) return out;
     try {
-      if (!existsSync14(this.path)) return out;
-      const parsed = JSON.parse(readFileSync15(this.path, "utf-8"));
+      if (!existsSync15(this.path)) return out;
+      const parsed = JSON.parse(readFileSync16(this.path, "utf-8"));
       if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return out;
       for (const [key, value] of Object.entries(parsed)) {
         if (typeof value !== "object" || value === null) continue;
@@ -73322,16 +73929,16 @@ function createGeminiSigStore(ctx) {
     ctx.logger?.warn?.("[antigravity] \u65E0\u6CD5\u5B9A\u4F4D DSH home\uFF0C\u7B7E\u540D\u7F13\u5B58\u4EC5\u5B58\u5728\u4E8E\u5185\u5B58\u4E2D\uFF08\u547D\u4E2D\u7387\u4F1A\u5728\u91CD\u542F\u540E\u5F52\u96F6\uFF09");
     return new AntigravitySigStore(void 0, ctx.logger);
   }
-  return new AntigravitySigStore(join14(home, "channel-pack", ANTIGRAVITY_SIG_FILE), ctx.logger);
+  return new AntigravitySigStore(join15(home, "channel-pack", ANTIGRAVITY_SIG_FILE), ctx.logger);
 }
 
 // vendor/channel-pack/src/opencode-adapter.ts
 import { LlmAdapter as LlmAdapter15, LlmError as LlmError22, ReasoningEffortId as ReasoningEffortId15 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/opencode-environment.ts
-import { readFileSync as readFileSync16, realpathSync, statSync as statSync3 } from "node:fs";
+import { readFileSync as readFileSync17, realpathSync, statSync as statSync3 } from "node:fs";
 import { homedir as homedir6, tmpdir as tmpdir2 } from "node:os";
-import { dirname as dirname3, join as join15, resolve as resolve2 } from "node:path";
+import { dirname as dirname4, join as join16, resolve as resolve2 } from "node:path";
 var HAS_ENVIRONMENT = /<env>\r?\n {2}Working directory: [^\n]*\n[\s\S]*?<\/env>/;
 var SYSTEM_ROLES = /* @__PURE__ */ new Set(["system", "developer"]);
 function textOfContent(content) {
@@ -73381,7 +73988,7 @@ function statedDirectory(payload) {
 function repository(directory) {
   let dir = directory;
   for (; ; ) {
-    const dotGit = join15(dir, ".git");
+    const dotGit = join16(dir, ".git");
     let stat;
     try {
       stat = statSync3(dotGit);
@@ -73392,16 +73999,16 @@ function repository(directory) {
       try {
         let common = dotGit;
         if (stat.isFile()) {
-          const gitdir = /^gitdir:\s*(.+)$/m.exec(readFileSync16(dotGit, "utf8"))?.[1]?.trim();
+          const gitdir = /^gitdir:\s*(.+)$/m.exec(readFileSync17(dotGit, "utf8"))?.[1]?.trim();
           if (gitdir === void 0) return void 0;
           const own = resolve2(dir, gitdir);
           try {
-            common = resolve2(own, readFileSync16(join15(own, "commondir"), "utf8").trim());
+            common = resolve2(own, readFileSync17(join16(own, "commondir"), "utf8").trim());
           } catch {
             common = own;
           }
         }
-        const config = readFileSync16(join15(common, "config"), "utf8");
+        const config = readFileSync17(join16(common, "config"), "utf8");
         const remotes = [...config.matchAll(/^\s*\[remote\s+"([^"]+)"\]([^[]*)/gm)].map((match) => ({
           name: match[1],
           url: /^\s*url\s*=\s*(.+)$/m.exec(match[2] ?? "")?.[1]
@@ -73415,7 +74022,7 @@ function repository(directory) {
         return { root: dir };
       }
     }
-    const up = dirname3(dir);
+    const up = dirname4(dir);
     if (up === dir) return void 0;
     dir = up;
   }
@@ -73448,9 +74055,9 @@ function localDirectory(directory, home) {
 }
 function opencodeTmp() {
   try {
-    return join15(realpathSync(tmpdir2()), "opencode");
+    return join16(realpathSync(tmpdir2()), "opencode");
   } catch {
-    return join15(tmpdir2(), "opencode");
+    return join16(tmpdir2(), "opencode");
   }
 }
 function buildOpencodeEnvironment(directory, options = {}) {
@@ -73721,9 +74328,9 @@ function buildOpencodePayloadWithToolMap(input) {
 
 // vendor/channel-pack/src/opencode-capability.ts
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { readFileSync as readFileSync17 } from "node:fs";
+import { readFileSync as readFileSync18 } from "node:fs";
 import { homedir as homedir7 } from "node:os";
-import { join as join16 } from "node:path";
+import { join as join17 } from "node:path";
 var MEASURED_IMAGE_OVERRIDES = {
   // 实测 2026-10-02：models.dev 标 `modalities.input: ["text"]`，
   // 但 1×1 PNG 的多模态请求真实返回 200（big-pickle 是最常用的免费模型）。
@@ -73783,8 +74390,8 @@ function normalizeEntry(id, raw) {
   };
 }
 function cacheFilePath() {
-  const home = process.env.DSH_HOME?.trim() || join16(homedir7(), ".dsh");
-  return join16(home, "cache", "opencode-capabilities.json");
+  const home = process.env.DSH_HOME?.trim() || join17(homedir7(), ".dsh");
+  return join17(home, "cache", "opencode-capabilities.json");
 }
 var memory = [];
 var cacheFileAt = 0;
@@ -73807,7 +74414,7 @@ function loadDiskCacheSync() {
   if (diskLoaded) return;
   diskLoaded = true;
   try {
-    const raw = readFileSync17(cacheFilePath(), "utf8");
+    const raw = readFileSync18(cacheFilePath(), "utf8");
     const parsed = JSON.parse(raw);
     if (parsed?.version === 3 && Array.isArray(parsed.entries) && parsed.entries.length > 0) {
       memory = parsed.entries;
@@ -73819,7 +74426,7 @@ function loadDiskCacheSync() {
 async function writeDiskCache(entries) {
   try {
     const path2 = cacheFilePath();
-    await mkdir(join16(path2, ".."), { recursive: true });
+    await mkdir(join17(path2, ".."), { recursive: true });
     const payload = { version: 3, at: Date.now(), entries };
     await writeFile(path2, JSON.stringify(payload), "utf8");
   } catch {

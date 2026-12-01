@@ -62,6 +62,15 @@ import type { OfficeAceCredential } from './officeace.js'
 import { refreshAutoclawCredential, resolveAutoclawDeviceId } from './autoclaw-sms.js'
 import { startAutoclawLoginFlow, type AutoclawLoginFlow } from './autoclaw-login-page.js'
 import { resolveChannelPackHome } from './channel-pack-store.js'
+import {
+  WORKBUDDY_TASK_IMPLEMENTED_LEGS,
+  WORKBUDDY_TASK_LEGS,
+  WORKBUDDY_TASK_MIN_GAP_MS,
+  loadWorkbuddyTasksState,
+  normalizeWorkbuddyTasksState,
+  saveWorkbuddyTasksState,
+} from './workbuddy-tasks-store.js'
+import { runWorkbuddyTasks, type WorkbuddyAccountHandle } from './workbuddy-tasks.js'
 import type { LoomyAuth } from './loomy-auth.js'
 import type { LoomyCredential } from './loomy.js'
 import { RACCOON } from './raccoon-product.js'
@@ -782,6 +791,9 @@ function registerChannelPackEndpoints(
     readonly product: QoderProduct
     readonly auth: QoderAuth
   }
+  /** `workbuddy.tasks.run` 的互斥标志：自动化有真实副作用，不许并发跑两轮。 */
+  let workbuddyTasksRunning = false
+
   const qoderFamily: readonly QoderFamilyMember[] = [
     { product: QODER, auth: qoder },
     { product: QODER_CN, auth: qoderCn },
@@ -2296,6 +2308,123 @@ function registerChannelPackEndpoints(
       // 整表替换语义（与 combos 的整表一致）：save 是唯一写路径，含添加/
       // 删除/改名/改策略。id 缺失的条目视为**新增**（分配 custom-<hex>）；
       // 内存里已有、但本次没带上的条目视为**删除**。
+      /**
+       * WorkBuddy 任务自动化（P1：连签 + 猫猫旅行）的 RPC 面。
+       *
+       * 设计取舍：**只读与只写分离** —— `status` 绝不触发上游请求（面板挂载就调它），
+       * 一切真实动作必须显式走 `run`。自动化有真实副作用，不能因为「打开了页面」
+       * 就给上游发请求。
+       */
+      case 'workbuddy.tasks.status': {
+        const home = resolveChannelPackHome(ctx)
+        if (home === undefined) return { ok: false, error: { code: 'internal', message: '定位不到插件数据目录' } }
+        const state = loadWorkbuddyTasksState(home)
+        const accounts = pool.listAccountsByProvider('workbuddy').map((entry) => ({
+          id: entry.id,
+          nickname: entry.nickname,
+          enabled: entry.enabled,
+          ...state.accounts[entry.id] ?? { frozen: false, frozenAt: 0, frozenReason: '', lastRunAt: 0, lastResult: '' },
+        }))
+        return {
+          ok: true,
+          value: {
+            settings: state.settings,
+            accounts,
+            logs: state.runs.slice(-50),
+            legs: WORKBUDDY_TASK_LEGS,
+            implementedLegs: WORKBUDDY_TASK_IMPLEMENTED_LEGS,
+            minGapMs: WORKBUDDY_TASK_MIN_GAP_MS,
+          },
+        }
+      }
+
+      case 'workbuddy.tasks.save': {
+        const home = resolveChannelPackHome(ctx)
+        if (home === undefined) return { ok: false, error: { code: 'internal', message: '定位不到插件数据目录' } }
+        const req = (payload ?? {}) as Record<string, unknown>
+        const current = loadWorkbuddyTasksState(home)
+        // 归一即校验：非法值不是「拒绝」而是**钳到合法值**（例如 gapMs 太小 → 1000），
+        // 因为这里面对的是面板旋钮，静默钳位比报错更可用；但未知任务腿必须拒绝，
+        // 否则会出现「设置里能勾、跑起来不认」。
+        const incomingLegs = (req.settings as Record<string, unknown> | undefined)?.legs
+        if (Array.isArray(incomingLegs)) {
+          // ⚠️ 必须校验**原始入参**：normalize 会静默丢掉未知腿，等到那时再判就永远
+          // 查不出来 —— 表现为「勾了没生效」而不是报错。
+          const unknown = incomingLegs.filter((leg) => !(WORKBUDDY_TASK_LEGS as readonly string[]).includes(String(leg)))
+          if (unknown.length > 0) {
+            return { ok: false, error: { code: 'bad-request', message: `未知任务腿：${unknown.map(String).join(',')}` } }
+          }
+        }
+        const next = normalizeWorkbuddyTasksState({ ...current, settings: { ...current.settings, ...(req.settings ?? {}) } })
+        saveWorkbuddyTasksState(home, next)
+        return { ok: true, value: { settings: next.settings } }
+      }
+
+      case 'workbuddy.tasks.run': {
+        const home = resolveChannelPackHome(ctx)
+        if (home === undefined) return { ok: false, error: { code: 'internal', message: '定位不到插件数据目录' } }
+        if (workbuddyTasksRunning) {
+          return { ok: false, error: { code: 'busy', message: '上一轮还在跑，等它结束' } }
+        }
+        const state = loadWorkbuddyTasksState(home)
+        const req = (payload ?? {}) as Record<string, unknown>
+        const wanted = Array.isArray(req.accounts) && req.accounts.length > 0
+          ? new Set((req.accounts as unknown[]).map(String))
+          : undefined
+        const legs = Array.isArray(req.legs) && req.legs.length > 0
+          ? (req.legs as unknown[]).map(String).filter((leg): leg is never => true) as never
+          : undefined
+        const handles: WorkbuddyAccountHandle[] = []
+        for (const entry of pool.listAccountsByProvider('workbuddy')) {
+          if (entry.enabled === false) continue
+          if (wanted !== undefined && !wanted.has(entry.id)) continue
+          const resolved = await ctx.credentials.resolve(credentialRef(entry.credentialRef))
+          if (!resolved) continue
+          try {
+            handles.push({ id: entry.id, nickname: entry.nickname ?? entry.id, credential: JSON.parse(resolved.value) as never })
+          } catch {
+            // 凭据损坏：跳过该账号，不影响其它账号（与账号池的选择逻辑同口径）
+          }
+        }
+        workbuddyTasksRunning = true
+        try {
+          const summaries = await runWorkbuddyTasks({
+            fetcher: directFetch, home, state, accounts: handles,
+            ...(legs === undefined ? {} : { legs }),
+            log: (line) => ctx.logger.info(`[channel-pack] ${line}`),
+          })
+          return { ok: true, value: { summaries, settings: state.settings } }
+        } finally {
+          workbuddyTasksRunning = false
+        }
+      }
+
+      case 'workbuddy.tasks.setFrozen': {
+        const home = resolveChannelPackHome(ctx)
+        if (home === undefined) return { ok: false, error: { code: 'internal', message: '定位不到插件数据目录' } }
+        const req = (payload ?? {}) as Record<string, unknown>
+        const accountId = typeof req.accountId === 'string' ? req.accountId.trim() : ''
+        if (accountId === '') return { ok: false, error: { code: 'bad-request', message: '缺少 accountId' } }
+        if (typeof req.frozen !== 'boolean') return { ok: false, error: { code: 'bad-request', message: 'frozen 必须是布尔值' } }
+        const state = loadWorkbuddyTasksState(home)
+        const entry = state.accounts[accountId] ?? { frozen: false, frozenAt: 0, frozenReason: '', lastRunAt: 0, lastResult: '' }
+        entry.frozen = req.frozen
+        entry.frozenAt = req.frozen ? Date.now() : 0
+        entry.frozenReason = req.frozen ? '手动冻结' : ''
+        state.accounts[accountId] = entry
+        saveWorkbuddyTasksState(home, state)
+        return { ok: true, value: { accountId, frozen: entry.frozen } }
+      }
+
+      case 'workbuddy.tasks.logs': {
+        const home = resolveChannelPackHome(ctx)
+        if (home === undefined) return { ok: false, error: { code: 'internal', message: '定位不到插件数据目录' } }
+        const req = (payload ?? {}) as Record<string, unknown>
+        const limit = Number.isFinite(Number(req.limit)) ? Math.min(200, Math.max(1, Math.trunc(Number(req.limit)))) : 50
+        const state = loadWorkbuddyTasksState(home)
+        return { ok: true, value: { logs: state.runs.slice(-limit) } }
+      }
+
       case 'customEndpoints.list': {
         const cfg = config.customEndpoints
         if (cfg === undefined) {

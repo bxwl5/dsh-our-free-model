@@ -92,6 +92,9 @@ const suites = [
   // 千问办公（qwenwork）：与 Qoder 同族但配置全不同（cosy 1.1.59 / 网关域名 /
   // account-context 昵称 / 无签到）。钉住配置值与解析口径，零上游调用。
   ['qwenwork-channel', 'qwenwork-channel-test.mjs', []],
+  // WorkBuddy 任务自动化 P1（连签+旅行）：状态存储归一、风控/良性 403 分类、
+  // 冻结后零上游调用、status 纯只读。全部用注入 fetcher，零出网。
+  ['workbuddy-tasks', 'workbuddy-tasks-test.mjs', []],
   // 元测试：只导出 verify* 的测试模块必须有「直接运行即失败」的守卫（防假绿复发）。
   ['test-entrypoint-guard', 'test-entrypoint-guard-test.mjs', []],
   // 守卫：路由候选必须按需重读渠道名册，且不得订阅 llm/adapters-updated
