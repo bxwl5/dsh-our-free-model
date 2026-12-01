@@ -1515,7 +1515,7 @@ window.__ModuleLoader__.load({
 .ofm_chanid b{font-size:14px;font-weight:700;letter-spacing:-.2px}
 .ofm_chanid span{font-size:11px;color:var(--dsw-alias-label-tertiary)}
 .ofm_chanstate{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--dsw-alias-label-secondary);padding:3px 10px;border-radius:999px;border:1px solid color-mix(in srgb,var(--dsw-alias-border-l1) 90%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 70%,transparent);white-space:nowrap}
-.ofm_chanmeta{display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--dsw-alias-label-tertiary)}
+.ofm_chanmeta{display:flex;gap:14px;flex-wrap:nowrap;justify-content:flex-start;align-items:center;min-width:0;font-size:11.5px;color:var(--dsw-alias-label-tertiary)}
 .ofm_chanmeta b{color:var(--dsw-alias-label-secondary);font-weight:650;font-variant-numeric:tabular-nums}
 /* 
  * 操作区（添加账号 / 续期 / 刷新余额 / 签到）：**不改变原按钮尺寸**，只让整排贴右，
@@ -1538,9 +1538,20 @@ window.__ModuleLoader__.load({
  * ⚠️ 曾经把两行并成一行（按钮左、信息右），窄卡片里文字直接重叠 ——
  * 信息段和按钮段都需要横向空间，合成一行放不下。必须保持两行。
  */
-.ofm_chanmeta{justify-content:flex-end;flex-wrap:nowrap}
+/*
+ * 信息行（用户 2026-12-01 定稿，与下面按钮行同一种布局方式）：
+ *
+ *   账号 3/3   模型 1/2   剩余 Token 0            [cn|z.ai]
+ *   └────────── 靠左 ──────────┘                  └─靠右─┘
+ *
+ * ⚠️ 两个坑：
+ * 1. 站别切换必须 margin-left:auto 才能贴到最右（不是把整行右对齐 ——
+ *    那样信息也会跟着跑到右边）；
+ * 2. 它必须 width:max-content + flex:0 0 auto，否则被 flex 容器拉伸成一条
+ *    贯满整行的黑长框（用户截图里就是那样）。
+ */
 .ofm_chanmeta > span{flex:0 0 auto;white-space:nowrap}
-.ofm_chanmeta > .ofm_seg{flex:0 0 auto}
+.ofm_chanmeta > .ofm_seg{margin-left:auto;flex:0 0 auto;width:max-content;align-self:center}
 .ofm_chanacts{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:5px;align-items:center}
 /**
  * 渠道卡片操作按钮（用户 2026-10-27：太丑、样式不统一、太大把「账号/模型」挤走）。
