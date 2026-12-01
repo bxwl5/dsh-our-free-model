@@ -1218,7 +1218,21 @@ export class QoderAdapter extends LlmAdapter {
         //
         // 源码依据：`MPi(A) { return A === 'sec_scan' ? 'security' : 'default' }`
         // —— 服务端按 `business.type` 选路由池，缺字段会走异常分支。
-        business: { type: 'agent' },
+        // 业务标识：Qoder 两站只认 `type: 'agent'`；千问办公额外要求带上它自己的
+        // 业务产品（`qoder_work`）—— 上游按 `business.product` 选后端池，缺了会
+        // 回 `503 model_error / Model catalog unavailable`（用户实测：聊天一直报错，
+        // 而目录、余额、续期都正常）。
+        business: {
+          type: 'agent',
+          // magpie 的对话体：`{ product: site.businessProduct ?? 'app',
+          // version: site.cosyVersion ?? COSY_VERSION, type: 'agent', … }`。
+          // 千问办公的 product 是 `qoder_work`、version 是 cosy 1.1.59；
+          // 缺这两个字段上游会按「不认识的产品」直接回 503 model_error。
+          ...this.product.clientMetadata?.business_product === undefined
+            ? {}
+            : { product: this.product.clientMetadata.business_product },
+          ...this.product.cosyVersion === undefined ? {} : { version: this.product.cosyVersion },
+        },
       })
     }
 
@@ -1558,6 +1572,21 @@ export class QoderAdapter extends LlmAdapter {
   ): Promise<Response> {
     const headers = new Headers(request.headers)
     headers.set('Accept', 'text/event-stream')
+    /**
+     * 对话请求的场景与业务产品标识（magpie 的 `chatHeaders` 就带这两个头：
+     * `Cosy-Scene: site.modelScene ?? 'app'`、`Cosy-Business-Product`）。
+     *
+     * 千问办公缺了它们会被上游判成「不认识的场景」→ 回
+     * `503 model_error / Model catalog unavailable`（用户实测：目录/余额/续期都
+     * 正常，只有对话一直报错）。Qoder 两站没有 scene 概念，保持不发。
+     */
+    if (this.product.modelScene !== undefined && this.product.modelScene !== '') {
+      headers.set('Cosy-Scene', this.product.modelScene)
+    }
+    const businessProduct = this.product.clientMetadata?.business_product
+    if (businessProduct !== undefined && businessProduct !== '') {
+      headers.set('Cosy-Business-Product', businessProduct)
+    }
     try {
       return await this.fetchImpl(request.url, {
         method: 'POST',
