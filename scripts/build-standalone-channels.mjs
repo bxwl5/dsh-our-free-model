@@ -33,16 +33,5 @@ if (process.argv.includes('--check')) {
   fs.mkdirSync(new URL('../packages/standalone/channels/', import.meta.url), { recursive: true })
   fs.writeFileSync(file, output)
 }
-/**
- * 把 vendored 的 WorkBuddy 任务引擎拷到独立端旁边。
- *
- * 为什么要拷：`business.mjs` 是打平后的单文件，运行时按相对路径动态 import 引擎；
- * 引擎留在 `vendor/` 里它找不到（镜像里只有构建产物）。这里在构建时拷一份，
- * 保证「源码树 / Docker / 插件包」三种落点里至少有一种命中。
- */
-try {
-  const { cpSync } = await import('node:fs')
-  cpSync(new URL('../vendor/workbuddy-tasks/', import.meta.url), new URL('../packages/standalone/workbuddy-tasks/', import.meta.url), { recursive: true })
-} catch { /* 引擎缺失不阻断渠道产物构建 */ }
 
 console.log('独立渠道产物校验通过')

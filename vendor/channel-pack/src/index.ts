@@ -34,18 +34,9 @@ import { AccountPool, allAccountsRateLimitedForModel, availableModelsForChannel 
 import { hasLegacyNamespaceRegistration, settingsOf, suppressAutoSettingsPage } from './settings-compat.js'
 import type { ImageRequestTarget } from './image-budget.js'
 import { buildRaccoonNickname, registerChannelPackRpc } from './channel-pack-rpc.js'
-import { startWorkbuddyDaemon } from './workbuddy-daemon.js'
 import { CODEBUDDY, WORKBUDDY, type BuddyProduct } from './product.js'
 import { mountOpenAiGateway } from './openai-gateway/index.js'
 import { installLoopResume } from './loop-recovery.js'
-import {
-  loadCustomEndpoints,
-  type CustomEndpoint,
-} from './custom-endpoints-store.js'
-import {
-  CustomEndpointAdapter,
-  providerIdOfEndpoint,
-} from './custom-endpoint-adapter.js'
 import { resolveChannelPackHome } from './channel-pack-store.js'
 import {
   attachTokenLedgerStore,
@@ -2472,109 +2463,6 @@ const zcodeAdapter = registerZcodeLlm(ctx, {
 
   // ===== 自定义接口（用户自填的 OpenAI 兼容 / Anthropic messages 上游）=====
   //
-  // 每条 enabled 接口一个 provider（`custom-<id>`）。**一个适配器实例服务全部
-  // 自定义接口路由**：dsh-llm 按 provider 数组路由，适配器内部按
-  // `options.provider` 查自己的快照表；配置变更用 `registerAdapter` 返回的
-  // `replace(providers)` 一次性原子换路由（先整表校验、再单段提交），比
-  // 「dispose 旧 → 注册新」少一个竞态窗口。
-  //
-  // 存储、RPC（增删改/测连）在 `custom-endpoints-store.ts` 与
-  // `channel-pack-rpc.ts` 的 `customEndpoints.*`。
-  //
-  // ⚠️ fiber 重启竞态（见 llm-register-compat.ts 模块头）下
-  // `registerAdapterIdempotent` 的重复分支返回 `undefined` —— 此时保留的是
-  // 上一轮等价路由（同一份磁盘配置），本实例的快照表随后续 save 照常更新，
-  // 语义不变。
-  const customEndpointsHome = resolveChannelPackHome(ctx)
-  let customEndpoints: CustomEndpoint[] = []
-  try {
-    customEndpoints = loadCustomEndpoints(customEndpointsHome)
-  } catch (error) {
-    // ⚠ customEndpoints 是 RPC `rows()` 的读源（save 落盘后由 rebuild 刷新），
-    // 必须保持与磁盘同步；否则 save 后 list 会回旧表。
-    ctx.logger.warn(
-      `[channel-pack] 读取自定义接口配置失败（按空表处理）: ${error instanceof Error ? error.message : String(error)}`,
-    )
-  }
-
-  /** provider 路由 id → 配置快照（适配器按它分发；enabled 接口才在表里）。 */
-  const customEndpointRows = new Map<string, CustomEndpoint>(
-    customEndpoints.filter((endpoint) => endpoint.enabled)
-      .map((endpoint) => [providerIdOfEndpoint(endpoint.id), endpoint]),
-  )
-  let customAdapterHandle: { replace(providers: string[]): void } | undefined
-  const customAdapter = new CustomEndpointAdapter({
-    endpoints: customEndpointRows,
-    fetchImpl: network.fetch,
-    warn: (message) => ctx.logger.warn(`[channel-pack] ${message}`),
-  })
-
-  if (customEndpointRows.size > 0) {
-    const providers = [...customEndpointRows.keys()]
-    try {
-      const handle = registerAdapterIdempotent(ctx.llm, providers, customAdapter)
-      if (handle !== null && handle !== undefined
-        && typeof (handle as { replace?: unknown }).replace === 'function') {
-        customAdapterHandle = handle as { replace(providers: string[]): void }
-      }
-    } catch (error) {
-      ctx.logger.warn(`[channel-pack] 自定义接口适配器注册失败（本会话内自定义接口不可用）: ${String(error)}`)
-    }
-    ctx.logger.info(`[channel-pack] 已注册 ${providers.length} 个自定义接口: ${providers.join(', ')}`)
-  }
-
-  /**
-   * 配置变更后的重建入口（RPC `customEndpoints.save` 调用）。
-   *
-   * @returns 重建后的 provider 路由表（供 RPC 广播与测试断言）。
-   */
-  const rebuildCustomEndpoints = (): string[] => {
-    let next: CustomEndpoint[]
-    try {
-      next = loadCustomEndpoints(customEndpointsHome)
-    } catch (error) {
-      ctx.logger.warn(
-        `[channel-pack] 重建自定义接口路由时读取配置失败: ${error instanceof Error ? error.message : String(error)}`,
-      )
-      return [...customEndpointRows.keys()]
-    }
-    // ⚠ 内存快照必须同步刷新：`rows()` 是 RPC `customEndpoints.save` 读
-    // 「已存条目」的来源（决定保留哪个 id/createdAt），滞后会让下一次 save
-    // 把新加的接口当成新增再分配 id。
-    customEndpoints = next
-    customEndpointRows.clear()
-    for (const endpoint of next) {
-      if (endpoint.enabled) customEndpointRows.set(providerIdOfEndpoint(endpoint.id), endpoint)
-    }
-    const providers = [...customEndpointRows.keys()]
-    if (customAdapterHandle !== undefined) {
-      try {
-        customAdapterHandle.replace(providers)
-      } catch (error) {
-        // REGISTRATION_DISPOSED（fiber 已重启）等：路由已归上一轮所有，重建失败
-        // 只影响本次变更的可见性，不该把它抛回 RPC 让保存看起来失败。
-        ctx.logger.warn(`[channel-pack] 自定义接口路由重建失败: ${String(error)}`)
-      }
-    }
-    return providers
-  }
-
-  // ===== Channel Pack RPC 注册 =====
-  // provider → 适配器实例：Channel Pack「显示列表」需要 `listAllModels()`（不受用户
-  // 黑名单影响的全量目录，带最终展示名/倍率）。DSH 的 `ctx.llm` 只保证
-  // `listModels`，不透传自定义方法，故这里显式把实例传下去。
-  //
-  // ⚠️⚠️ **必须走 `withDeadModelPruning`，不能直接用 `registerXxxLlm` 的返回值**
-  // （致命缺陷，2026-10-06 复审 !66 实测）：那些函数返回的是 `new XxxAdapter(...)`
-  // —— **原始实例**，而 `registerAdapterIdempotent` 只把**代理**注册进了 `ctx.llm`。
-  // 于是 `channel-pack-rpc` 的 `model.list` 先 `await llm.listModels()`（走代理，已剔除），
-  // 紧接着又用本表的 `listAllModels()` **覆盖**成全量目录（走原始，**未剔除**）⇒
-  // 已失效模型被加回设置页，PR 想修的「用户仍看到下架模型」原问题**完全没修到**。
-  //
-  // 这里复用与注册**同一个**包装函数，确保两条路径的可见性一致。
-  // ⚠️ `codearts` 不在 `modelAdapters` 的常规形态里，但它同样需要该包装。
-  //
-  // ⚠️ 包装失败**不阻断启动**：回退到原始实例即可（它只是显示层的收敛）。
   const pruned = <T extends object>(provider: string, adapter: T): T => {
     try {
       return withDeadModelPruning([provider], adapter)
@@ -2610,40 +2498,12 @@ const zcodeAdapter = registerZcodeLlm(ctx, {
     ...(opencodeAdapter === undefined ? {} : { opencode: pruned(OPENCODE.id, opencodeAdapter) }),
     // ⚠️ 自定义接口**不逐 provider 进 modelAdapters**：那会跟「异常汇总扫描全部
     // 已注册渠道」「provider 开关」等既有机制纠缠。面板的模型清单直接读
-    // `customEndpoints.list`（store 是唯一权威），适配器表只服务 ctx.llm 路由。
   }
 
   // 插件卸载前把签名缓存落盘：`stream()` 每次结束都 flush，但用户可能
   // 直接关掉 DSH 而上一轮的 flush 还在排队 —— 落一次盘几乎零成本，
   // 丢的却是「下一轮工具调用能不能带上签名」。
 
-  /**
-   * WorkBuddy 任务看板（vendored magpie 插件的 daemon，自带打卡网页）。
-   *
-   * 用户要求「完整抄那个插件：功能 + UI + 同一个端口 4390，监听 0.0.0.0」。
-   * 这里跟随宿主生命周期起停；**起不来绝不抛**（任务看板是非关键路径，不能因为
-   * 端口被占用就让整个插件加载失败）。
-   */
-  ctx.effect(() => {
-    let handle: { stop(): void } | undefined
-    let disposed = false
-    const home = resolveChannelPackHome(ctx)
-    if (home !== undefined) {
-      void startWorkbuddyDaemon(ctx, pool, home)
-        .then((started) => {
-          // 宿主可能在 await 期间就卸载了：此时立刻收掉，避免留下孤儿进程。
-          if (disposed) { started?.stop(); return }
-          handle = started
-        })
-        .catch((error: unknown) => {
-          ctx.logger?.warn?.(`[channel-pack] WorkBuddy 任务看板启动失败：${String(error)}`)
-        })
-    }
-    return () => {
-      disposed = true
-      handle?.stop()
-    }
-  })
   ctx.effect(() => () => { void antigravitySigStore.flush().catch(() => {}) })
 
   registerChannelPackRpc(ctx, pool, service, buddy, workbuddy, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, antigravity, qwenwork, modelAdapters, {
@@ -2653,12 +2513,6 @@ const zcodeAdapter = registerZcodeLlm(ctx, {
     // （16 个 provider），不必再维护第二份清单 —— 两份必然漂移。
     anomalyProviders: Object.keys(modelAdapters),
     // 自定义接口：RPC save 后重建适配器路由（见上方装配段的说明）。
-    customEndpoints: {
-      home: customEndpointsHome,
-      rows: () => customEndpoints,
-      rebuild: rebuildCustomEndpoints,
-      adapter: customAdapter,
-    },
   })
   // 网关是旁路功能：这里传 `pool` 只为读设置页里的开关，其内部任何失败都已
   // 自行降级为日志，绝不会让插件 apply() 失败。
@@ -2670,6 +2524,6 @@ const zcodeAdapter = registerZcodeLlm(ctx, {
   installLoopResume(ctx)
   ctx.provide('accountPool', pool)
   return {
-    providers: [...Object.keys(modelAdapters), ...customEndpointRows.keys()],
+    providers: Object.keys(modelAdapters),
   }
 }

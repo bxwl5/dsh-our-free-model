@@ -1,4 +1,4 @@
-export type Page = 'overview' | 'models' | 'usage' | 'channels' | 'routing' | 'custom' | 'settings' | 'connection'
+export type Page = 'overview' | 'models' | 'usage' | 'channels' | 'routing' | 'settings' | 'connection'
 export interface Model {
   id: string
   name: string
@@ -168,9 +168,6 @@ export interface RoutingUsable {
 /**
  * 一条自定义接口（用户自备 Key 的 openai 兼容 / anthropic messages 上游）。
  *
- * 字段与插件端 `customEndpoints.list` 的 RPC 序列化一致；`apiKeys[].tail`
- * 是密钥尾 4 位（脱敏），明文只存服务端文档（0600），永不回传。
- */
 export interface CustomEndpoint {
   id: string
   name: string

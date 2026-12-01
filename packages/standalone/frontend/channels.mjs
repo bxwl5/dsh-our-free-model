@@ -199,88 +199,6 @@ function ChannelTools({ summary }) {
 }
 
 
-/**
- * WorkBuddy 任务（Docker 端面板）。
- *
- * 与插件端同一套 RPC（`workbuddy.tasks.status/save/run/setFrozen`），只是渲染
- * 在这套前端里。刻意**不自带调度器**：排程由宿主按设置执行，这里只负责看状态、
- * 改设置、按一下跑一轮 —— 页面挂载只读 `status`，绝不让「打开页面」变成打上游。
- */
-function WorkbuddyTasks({ summary }) {
-  const [state, setState] = React.useState()
-  const [busy, setBusy] = React.useState('')
-  const [message, setMessage] = React.useState('')
-  const [logs, setLogs] = React.useState([])
-  const load = React.useCallback(async () => {
-    try {
-      const value = await rpc('buddy.tasks.status')
-      setState(value)
-      setLogs(value?.logs ?? [])
-      setMessage('')
-    } catch (error) { setMessage(error?.message ?? String(error)) }
-  }, [])
-  React.useEffect(() => { void load() }, [load])
-  const settings = state?.settings ?? {}
-  const accounts = state?.accounts ?? []
-  const implemented = state?.implementedLegs ?? []
-  const legs = state?.legs ?? []
-  const save = async patch => {
-    setBusy('save'); setMessage('')
-    try { await rpc('buddy.tasks.save', { settings: { ...settings, ...patch } }); await load(); if (summary?.reload) summary.reload() }
-    catch (error) { setMessage(error?.message ?? String(error)) } finally { setBusy('') }
-  }
-  const run = async () => {
-    setBusy('run'); setMessage('')
-    try {
-      const value = await rpc('buddy.tasks.run', {})
-      await load()
-      // 空跑必须说人话：没有启用账号是最常见情况，静默会让人以为按钮坏了
-      if (value?.note) setMessage(value.note)
-      else setMessage('本轮已执行。')
-    } catch (error) { setMessage(error?.message ?? String(error)) } finally { setBusy('') }
-  }
-  const setFrozen = async (accountId, frozen) => {
-    setBusy(accountId)
-    try { await rpc('buddy.tasks.setFrozen', { accountId, frozen }); await load() }
-    catch (error) { setMessage(error?.message ?? String(error)) } finally { setBusy('') }
-  }
-  if (state === undefined) return h('section', { className: 'ofm_hero' }, h('h3', null, 'Buddy 任务'), h('p', { className: 'ofm_note' }, message || '读取中…'))
-  return h('section', { className: 'ofm_hero', 'aria-label': 'Buddy 任务' },
-    h('h3', null, 'Buddy 任务'),
-    h('p', { className: 'ofm_note' }, '连签与猫猫旅行自动化（用 WorkBuddy 国内版 buddy 账号）：默认不排程，命中风控立即冻结该账号。'),
-    h('div', { className: 'ofm_row' },
-      h('label', null, h('input', { type: 'checkbox', checked: settings.scheduler === true, disabled: busy !== '', onChange: () => { void save({ scheduler: settings.scheduler !== true }) } }), ' 开启排程'),
-      h('span', { className: 'ofm_note' }, `调用间隔 ${settings.gapMs ?? '-'} ms（硬下限 ${state.minGapMs ?? 1000}）`)),
-    h('div', { className: 'ofm_row' },
-      legs.map(leg => h('label', { key: leg },
-        h('input', {
-          type: 'checkbox', checked: (settings.legs ?? []).includes(leg), disabled: busy !== '' || !implemented.includes(leg),
-          onChange: () => {
-            const next = new Set(settings.legs ?? [])
-            if (next.has(leg)) next.delete(leg); else next.add(leg)
-            void save({ legs: [...next] })
-          },
-        }), ` ${leg}${implemented.includes(leg) ? '' : '（未实现）'}`))),
-    h('div', { className: 'ofm_row' },
-      h('button', { className: 'ofm_btn', disabled: busy !== '', onClick: () => { void run() } }, busy === 'run' ? '执行中…' : '立即执行'),
-      h('button', { className: 'ofm_btn', disabled: busy !== '', onClick: () => { void load() } }, '刷新状态')),
-    message ? h('p', { className: 'ofm_note' }, message) : null,
-    accounts.length === 0
-      ? h('p', { className: 'ofm_note' }, '还没有 WorkBuddy 国内版（buddy）账号，先在「登录与账号池」里登录。')
-      : h('div', { className: 'ofm_row' }, accounts.map(account => h('div', { key: account.id, className: 'ofm_card' },
-        h('strong', null, account.nickname || account.id),
-        h('span', { className: 'ofm_note' }, account.frozen === true ? ` 已冻结：${account.frozenReason || '风控'}` : ' 可用'),
-        account.frozen === true
-          ? h('button', { className: 'ofm_btn', disabled: busy !== '', onClick: () => { void setFrozen(account.id, false) } }, '解冻')
-          : h('button', { className: 'ofm_btn', disabled: busy !== '', onClick: () => { void setFrozen(account.id, true) } }, '冻结')))),
-    h('h4', null, '执行日志'),
-    logs.length === 0
-      ? h('p', { className: 'ofm_note' }, '还没有执行记录。')
-      : h('div', { className: 'ofm_note', style: { fontFamily: 'ui-monospace, monospace', fontSize: 12, maxHeight: 220, overflow: 'auto' } },
-        logs.slice(-30).map((row, index) => h('div', { key: `${row.at}-${index}` },
-          `${new Date(row.at).toLocaleString()} [${row.accountId}] ${row.leg} ${row.ok ? '成功' : '失败'} ${row.message}`))))
-}
-
 function ChannelConsole({ summary }) {
   const [page, setPage] = React.useState('accounts')
   return h(React.Fragment, null,
@@ -288,10 +206,9 @@ function ChannelConsole({ summary }) {
       h('div', null, h('div', { className: 'heading-eyebrow' }, 'WORKSPACE / CHANNELS'),
         h('h1', null, '免费账号渠道'), h('p', null, '连接你的账号，把各家的免费额度汇集到一个 API。'))),
     h('div', { className: 'ofm_seg', role: 'tablist', 'aria-label': '渠道管理页面' },
-      [['accounts', '登录与账号池'], ['tasks', 'Buddy 任务'], ['ledger', '渠道用量'], ['logs', '请求日志'], ['tools', '供应商与备份']].map(([id, name]) =>
+      [['accounts', '登录与账号池'], ['ledger', '渠道用量'], ['logs', '请求日志'], ['tools', '供应商与备份']].map(([id, name]) =>
         h('button', { key: id, role: 'tab', 'aria-selected': page === id, onClick: () => setPage(id) }, name))),
     page === 'accounts' ? h(ChannelBrowser, { rpc, summary })
-      : page === 'tasks' ? h(WorkbuddyTasks, { summary })
       : page === 'ledger' ? h(LedgerPage, { t, ctx, summary })
         : page === 'logs' ? h(LogsPage, { t, ctx, summary })
           : h(ChannelTools, { summary }))

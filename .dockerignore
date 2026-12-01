@@ -12,9 +12,6 @@ packages/standalone/frontend
 # 以下是 DSH 插件侧产物/资料，独立版运行**不需要**
 vendor/**
 !vendor/channel-pack/qoder-auth-wasm.wasm
-# WorkBuddy 任务引擎（vendored magpie，MIT）：任务腿的真实上游实现，运行时要它。
-!vendor/workbuddy-tasks
-!vendor/workbuddy-tasks/**
 adapter
 catalog
 docs
