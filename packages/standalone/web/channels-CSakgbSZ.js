@@ -456,17 +456,19 @@ import{R as po,r as G,j as I,N as fo,S as go,C as ho,B as pt,I as bo,a as vo,c a
 .ofm_chanmeta{display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--dsw-alias-label-tertiary)}
 .ofm_chanmeta b{color:var(--dsw-alias-label-secondary);font-weight:650;font-variant-numeric:tabular-nums}
 /* 
- * 操作区（添加账号 / 续期 / 刷新余额 / 签到 …）与上方「账号 / 模型」信息必须**对齐**。
- * 原来这里是 flex + wrap：各渠道按钮个数不同（zcode 多一个站别切换、无签到的渠道少
- * 一个按钮），按钮宽度又按文字自适应，于是卡片之间列宽各不相同 —— 用户看到的是
- * 「部分渠道这四个按钮跟账号/模型不在同一列」。
+ * 操作区（添加账号 / 续期 / 刷新余额 / 签到）：**不改变原按钮尺寸**，只让整排贴右，
+ * 并允许换行。
  *
- * 改成「右对齐的等宽网格」：每个按钮占相同列宽（min-width），整排贴右，
- * 跨渠道、跨卡片都能对齐。
+ * ⚠️ 2026-12-01 教训：先前为了「跨卡片对齐」改成了 grid + min-width:74px，
+ * 结果四个按钮各自 74px + 间距，在窄卡片里直接把按钮挤出可视区（用户实测）。
+ * 对齐是次要目标，不能被挤出去才是硬要求 —— 所以回到 flex + wrap，
+ * 只保留右对齐，尺寸交给按钮自己的 padding 决定。
+ *
+ * ⚠️ 本段在 JS 模板字符串里：注释中**不能出现反引号**，否则字符串提前结束
+ *（上一版就是这么炸的）。
  */
-.ofm_chanacts{display:grid;grid-auto-flow:column;grid-auto-columns:max-content;gap:6px;align-items:center;justify-content:end}
-.ofm_chanacts .ofm_actbtn{min-width:74px}
-/*
+.ofm_chanacts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5px;align-items:center}
+/**
  * 渠道卡片操作按钮（用户 2026-10-27：太丑、样式不统一、太大把「账号/模型」挤走）。
  *
  * 上一版同一行混用两种类：ofm_btn（实心 + 阴影 + hover 上浮 1px）与
