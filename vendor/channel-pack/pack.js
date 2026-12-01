@@ -63063,6 +63063,28 @@ function pickScheduledLegs(settings, nowMs, implemented = ["streak", "travel"]) 
     return window.length === 0 || window.includes(hour2);
   });
 }
+var ENGINE_CANDIDATES = [
+  "../../workbuddy-tasks/bridge.mjs",
+  "../workbuddy-tasks/bridge.mjs",
+  "./workbuddy-tasks/bridge.mjs"
+];
+var enginePromise;
+function loadWorkbuddyEngine() {
+  enginePromise ??= (async () => {
+    for (const spec of ENGINE_CANDIDATES) {
+      try {
+        const mod = await import(
+          /* @vite-ignore */
+          spec
+        );
+        if (Array.isArray(mod.ENGINE_LEGS) && typeof mod.runEngineLeg === "function") return mod;
+      } catch {
+      }
+    }
+    return void 0;
+  })();
+  return enginePromise;
+}
 async function runWorkbuddyTasks(options) {
   const { fetcher, home, state, accounts, signal } = options;
   const log = options.log ?? (() => {
@@ -63144,7 +63166,28 @@ async function runWorkbuddyTasks(options) {
         record(travel.ok, travel.message);
         continue;
       }
-      record(false, `\u8BE5\u4EFB\u52A1\u817F\u5728 P1 \u672A\u5B9E\u73B0\uFF08${leg}\uFF09`);
+      const engine = await loadWorkbuddyEngine();
+      if (engine === void 0) {
+        record(false, `\u4EFB\u52A1\u5F15\u64CE\u4E0D\u53EF\u7528\uFF0C\u8DF3\u8FC7 ${leg}`);
+        continue;
+      }
+      if (!engine.ENGINE_LEGS.includes(leg)) {
+        record(false, `\u5F15\u64CE\u672A\u63A5\u5165\u8BE5\u4EFB\u52A1\u817F\uFF1A${leg}`);
+        continue;
+      }
+      const rich = await engine.runEngineLeg(leg, account.credential, { id: account.id, nickname: account.nickname }, {
+        ...signal === void 0 ? {} : { signal },
+        log: (line2) => log(`[${account.nickname}] ${line2}`)
+      });
+      if (rich.restricted) {
+        accountState.frozen = true;
+        accountState.frozenAt = Date.now();
+        accountState.frozenReason = `${leg}: \u4E0A\u6E38\u98CE\u63A7`;
+        record(false, `\u547D\u4E2D\u98CE\u63A7\uFF0C\u5DF2\u51BB\u7ED3\uFF1A${rich.message}`);
+        break;
+      }
+      summary.credit += rich.credit;
+      record(rich.ok, rich.message);
     }
     accountState.lastRunAt = Date.now();
     accountState.lastResult = summary.legs.map((item) => `${item.leg}:${item.ok ? "ok" : "fail"}`).join(" ") || "\u8DF3\u8FC7";
@@ -67663,7 +67706,8 @@ function registerChannelPackEndpoints(ctx, pool, codearts, buddy, workbuddy, qod
             accounts,
             logs: state.runs.slice(-50),
             legs: WORKBUDDY_TASK_LEGS,
-            implementedLegs: WORKBUDDY_TASK_IMPLEMENTED_LEGS,
+            // 已实现的腿 = 我们自己的两条 + vendored 引擎接进来的那些
+            implementedLegs: [...WORKBUDDY_TASK_IMPLEMENTED_LEGS, ...(await loadWorkbuddyEngine())?.ENGINE_LEGS ?? []],
             minGapMs: WORKBUDDY_TASK_MIN_GAP_MS
           }
         };

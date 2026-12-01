@@ -478,6 +478,48 @@ export function pickScheduledLegs(
   })
 }
 
+// ── vendored 引擎（magpie-workbuddy-tasks）────────────────────────────────
+
+/**
+ * 加载 vendored 引擎的桥接层。
+ *
+ * 为什么用**多候选动态 import**：同一份代码有三种落点 ——
+ * 源码树里是 `vendor/workbuddy-tasks/`，Docker 镜像把它拷到
+ * `packages/standalone/workbuddy-tasks`（bundled `business.mjs` 就在它旁边），
+ * 插件包里则与 `vendor/channel-pack/pack.js` 平级。写死一条路径必然有一处失效，
+ * 而失效的表现是「任务静默少跑一条腿」，极难发现 —— 所以逐个试、全试不到才报。
+ */
+type EngineBridge = {
+  ENGINE_LEGS: string[]
+  runEngineLeg: (
+    leg: string,
+    credential: unknown,
+    meta: { id: string; nickname: string },
+    options: { log?: (line: string) => void; signal?: AbortSignal; sentMap?: Record<string, string>; onSent?: (uid: string, key: string) => void },
+  ) => Promise<{ ok: boolean; restricted: boolean; credit: number; message: string }>
+}
+
+const ENGINE_CANDIDATES = [
+  '../../workbuddy-tasks/bridge.mjs',
+  '../workbuddy-tasks/bridge.mjs',
+  './workbuddy-tasks/bridge.mjs',
+]
+
+let enginePromise: Promise<EngineBridge | undefined> | undefined
+
+export function loadWorkbuddyEngine(): Promise<EngineBridge | undefined> {
+  enginePromise ??= (async () => {
+    for (const spec of ENGINE_CANDIDATES) {
+      try {
+        const mod = (await import(/* @vite-ignore */ spec)) as EngineBridge
+        if (Array.isArray(mod.ENGINE_LEGS) && typeof mod.runEngineLeg === 'function') return mod
+      } catch { /* 换下一个候选 */ }
+    }
+    return undefined
+  })()
+  return enginePromise
+}
+
 // ── 编排 ────────────────────────────────────────────────────────────────
 
 export interface WorkbuddyRunOptions {
@@ -583,7 +625,30 @@ export async function runWorkbuddyTasks(options: WorkbuddyRunOptions): Promise<W
         continue
       }
 
-      record(false, `该任务腿在 P1 未实现（${leg}）`)
+      // 其余腿（growth / mp / campaign / night / buddy）走 vendored 引擎 ——
+      // 那些事件链、埋点、活动契约都在 magpie 的原样实现里，我们只负责凭据与冻结。
+      const engine = await loadWorkbuddyEngine()
+      if (engine === undefined) {
+        record(false, `任务引擎不可用，跳过 ${leg}`)
+        continue
+      }
+      if (!engine.ENGINE_LEGS.includes(leg)) {
+        record(false, `引擎未接入该任务腿：${leg}`)
+        continue
+      }
+      const rich = await engine.runEngineLeg(leg, account.credential, { id: account.id, nickname: account.nickname }, {
+        ...(signal === undefined ? {} : { signal }),
+        log: (line: string) => log(`[${account.nickname}] ${line}`),
+      })
+      if (rich.restricted) {
+        accountState.frozen = true
+        accountState.frozenAt = Date.now()
+        accountState.frozenReason = `${leg}: 上游风控`
+        record(false, `命中风控，已冻结：${rich.message}`)
+        break
+      }
+      summary.credit += rich.credit
+      record(rich.ok, rich.message)
     }
 
     accountState.lastRunAt = Date.now()

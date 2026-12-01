@@ -70,7 +70,7 @@ import {
   normalizeWorkbuddyTasksState,
   saveWorkbuddyTasksState,
 } from './workbuddy-tasks-store.js'
-import { beijingClock, pickScheduledLegs, runWorkbuddyTasks, type WorkbuddyAccountHandle } from './workbuddy-tasks.js'
+import { beijingClock, loadWorkbuddyEngine, pickScheduledLegs, runWorkbuddyTasks, type WorkbuddyAccountHandle } from './workbuddy-tasks.js'
 import type { LoomyAuth } from './loomy-auth.js'
 import type { LoomyCredential } from './loomy.js'
 import { RACCOON } from './raccoon-product.js'
@@ -2416,7 +2416,8 @@ function registerChannelPackEndpoints(
             accounts,
             logs: state.runs.slice(-50),
             legs: WORKBUDDY_TASK_LEGS,
-            implementedLegs: WORKBUDDY_TASK_IMPLEMENTED_LEGS,
+            // 已实现的腿 = 我们自己的两条 + vendored 引擎接进来的那些
+            implementedLegs: [...WORKBUDDY_TASK_IMPLEMENTED_LEGS, ...((await loadWorkbuddyEngine())?.ENGINE_LEGS ?? [])],
             minGapMs: WORKBUDDY_TASK_MIN_GAP_MS,
           },
         }
