@@ -215,8 +215,8 @@ window.__ModuleLoader__.load({
         'chan.meta.models': '模型',
         'chan.act.add': '添加账号',
         'chan.zcode.provider': '登录渠道',
-        'chan.zcode.bigmodel': 'bigmodel.cn',
-        'chan.zcode.zai': 'z.ai 国际版',
+        'chan.zcode.bigmodel': 'cn',
+        'chan.zcode.zai': 'z.ai',
         'chan.act.refresh': '续期',
         'chan.act.test': '测试',
         'chan.act.delete': '移除',
@@ -734,8 +734,8 @@ window.__ModuleLoader__.load({
         'chan.meta.models': 'Models',
         'chan.act.add': 'Add account',
         'chan.zcode.provider': 'Sign-in route',
-        'chan.zcode.bigmodel': 'bigmodel.cn',
-        'chan.zcode.zai': 'z.ai international',
+        'chan.zcode.bigmodel': 'cn',
+        'chan.zcode.zai': 'z.ai',
         'chan.act.refresh': 'Refresh',
         'chan.act.test': 'Test',
         'chan.act.delete': 'Remove',
@@ -1529,10 +1529,17 @@ window.__ModuleLoader__.load({
  * ⚠️ 本段在 JS 模板字符串里：注释中**不能出现反引号**，否则字符串提前结束
  *（上一版就是这么炸的）。
  */
+/*
+ * 一行布局（用户 2026-12-01 定稿）：**操作按钮靠最左**、**账号/模型信息靠最右**，
+ * 中间留白。DOM 里信息在前、按钮在后，所以用 order 调换视觉顺序而不是重排节点
+ *（重排会让「余额 → 站别切换」这类依附关系失去上下文）。
+ */
 .ofm_chanrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-/* 信息在左、操作按钮在右：两者同一行（用户 2026-12-01 要求）。 */
-.ofm_chanrow .ofm_chanmeta{flex:1 1 auto;min-width:0}
-.ofm_chanacts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5px;align-items:center;margin-left:auto;flex:0 0 auto}
+.ofm_chanrow .ofm_chanacts{order:1;flex:0 0 auto;margin-left:0}
+.ofm_chanrow .ofm_chanmeta{order:2;flex:0 0 auto;margin-left:auto;min-width:0}
+.ofm_chanacts{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:5px;align-items:center}
+/* 账号/模型信息靠右对齐（最右侧贴边），内部仍是一次排开。 */
+.ofm_chanrow .ofm_chanmeta{justify-content:flex-end}
 /**
  * 渠道卡片操作按钮（用户 2026-10-27：太丑、样式不统一、太大把「账号/模型」挤走）。
  *
@@ -3916,7 +3923,6 @@ window.__ModuleLoader__.load({
             h('b', null, balanceLoading ? '…' : balancesKnown
               ? creditCapability.quota ? t('chan.credits.loaded').replace('{count}', String((balances ?? []).filter(row => Number.isFinite(row.balance?.total)).length)) : kilo(balancesTotal)
               : balances === undefined ? '…' : '—')) : null),
-        h('div', { className: 'ofm_chanacts' },
           channel.id === 'zcode' ? h('div', { className: 'ofm_seg', role: 'group', 'aria-label': t('chan.zcode.provider') },
             h('button', {
               type: 'button', disabled: busy !== '' || !rpc,
@@ -3928,6 +3934,7 @@ window.__ModuleLoader__.load({
               'aria-pressed': zcodeProvider === 'zai',
               onClick: () => chooseZcodeProvider('zai'),
             }, t('chan.zcode.zai'))) : null,
+        h('div', { className: 'ofm_chanacts' },
           h('button', {
             // 一个账号都没有时是**主操作**（用 accent 强调）；已有账号后降为普通按钮，
             // 免得四五个按钮里它一直抢眼（用户 2026-10-27：样式不统一、太丑）。

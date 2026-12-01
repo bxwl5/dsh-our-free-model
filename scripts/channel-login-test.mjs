@@ -133,7 +133,7 @@ function makePopup() {
   assert.deepEqual(opens, [['about:blank', '_blank']])
   assert.equal(tab.opener, null)
   assert.equal(app.loginCalls().length, 1, 'duplicate clicks must not create duplicate login accounts')
-  assert.equal(app.button('z.ai international').props.disabled, true)
+  assert.equal(app.button('z.ai').props.disabled, true)
   pending.resolve({ accountId: 'fixture-account', loginUrl: URL_FIXTURE })
   await login
   assert.deepEqual(tab.navigations, [URL_FIXTURE])
@@ -231,7 +231,7 @@ for (const value of [undefined, 'corrupt', 'zai']) {
   const expected = value === 'zai' ? 'zai' : 'bigmodel'
   await app.add()
   assert.equal(app.loginCalls()[0].payload.zcodeProvider, expected)
-  app.button('z.ai international').props.onClick()
+  app.button('z.ai').props.onClick()
   await app.add()
   assert.equal(app.loginCalls()[1].payload.zcodeProvider, 'zai')
   app.unmount()
@@ -258,14 +258,14 @@ for (const broken of ['getter', 'methods', 'missing']) {
   const button = label => nodes(render()).find(node => node.type === 'button' && node.children.includes(label))
   await button('Add account').props.onClick()
   assert.equal(calls[0].zcodeProvider, 'bigmodel')
-  button('z.ai international').props.onClick()
+  button('z.ai').props.onClick()
   await button('Add account').props.onClick()
   assert.equal(calls[1].zcodeProvider, 'zai', 'denied storage must not prevent this-session selection')
   fresh.unmount()
 }
 {
   const app = mount('buddy')
-  assert.equal(app.button('z.ai international'), undefined)
+  assert.equal(app.button('z.ai'), undefined)
   await app.add()
   assert.deepEqual(app.loginCalls()[0].payload, { provider: 'buddy' })
   app.unmount()
