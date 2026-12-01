@@ -1551,7 +1551,10 @@ window.__ModuleLoader__.load({
  *    贯满整行的黑长框（用户截图里就是那样）。
  */
 .ofm_chanmeta > span{flex:0 0 auto;white-space:nowrap}
-.ofm_chanmeta > .ofm_seg{margin-left:auto;flex:0 0 auto;width:max-content;align-self:center}
+.ofm_chanmeta > .ofm_seg{margin-left:auto;flex:0 0 auto;width:max-content;align-self:center;
+  /* 比常规 .ofm_seg 更紧凑：它嵌在信息行里，不能比旁边的文字高出一截。 */
+  padding:2px;border-radius:8px;gap:0}
+.ofm_chanmeta > .ofm_seg button{padding:2px 8px;border-radius:6px;font-size:11px;line-height:1.4}
 .ofm_chanacts{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:5px;align-items:center}
 /**
  * 渠道卡片操作按钮（用户 2026-10-27：太丑、样式不统一、太大把「账号/模型」挤走）。
@@ -3934,7 +3937,7 @@ window.__ModuleLoader__.load({
             `${balanceLabel} `,
             h('b', null, balanceLoading ? '…' : balancesKnown
               ? creditCapability.quota ? t('chan.credits.loaded').replace('{count}', String((balances ?? []).filter(row => Number.isFinite(row.balance?.total)).length)) : kilo(balancesTotal)
-              : balances === undefined ? '…' : '—')) : null),
+              : balances === undefined ? '…' : '—')) : null,
           channel.id === 'zcode' ? h('div', { className: 'ofm_seg', role: 'group', 'aria-label': t('chan.zcode.provider') },
             h('button', {
               type: 'button', disabled: busy !== '' || !rpc,
@@ -3945,7 +3948,7 @@ window.__ModuleLoader__.load({
               type: 'button', disabled: busy !== '' || !rpc,
               'aria-pressed': zcodeProvider === 'zai',
               onClick: () => chooseZcodeProvider('zai'),
-            }, t('chan.zcode.zai'))) : null,
+            }, t('chan.zcode.zai'))) : null),
         h('div', { className: 'ofm_chanacts' },
           h('button', {
             // 一个账号都没有时是**主操作**（用 accent 强调）；已有账号后降为普通按钮，
