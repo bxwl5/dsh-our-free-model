@@ -308,6 +308,13 @@ export interface QoderProduct {
    * 缺省不发这条请求。
    */
   walletsPath?: string
+  /**
+   * 目录/推理的 **scene** 名（千问办公是 `qwork`）。
+   *
+   * ⚠️ 它同时参与两件事：目录响应里按 scene 分组的取表键
+   *（`parseQoderCatalog` 的第三个参数），以及推理请求体里的 `model_scene`。
+   * Qoder 两站没有这个概念，缺省即可。 */
+  modelScene?: string
   /** 是否有签到/活动端点。缺省 true；千问办公为 false（上游没有）。 */
   checkinEnabled?: boolean
   /**
@@ -741,6 +748,7 @@ export const QWENWORK: QoderProduct = {
   userInfoPath: '/api/v1/adapter/user/account-context?include=user,plan,quota',
   walletsPath: '/api/v1/adapter/user/wallets',
   checkinEnabled: false,
+  modelScene: 'qwork',
   redirectUri: 'qwenwork-cn://',
   fallbackModels: QWENWORK_FALLBACK_MODELS,
 }

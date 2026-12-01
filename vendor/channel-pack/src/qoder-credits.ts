@@ -328,6 +328,21 @@ export async function fetchQoderCreditBalance(
   product: QoderProduct,
   fetcher: typeof fetch = fetch,
 ): Promise<CreditBalance | null> {
+  /**
+   * 千问办公**没有** Qoder 的 `/sash` 余额端点（实测：`qoderUsage` 恒缺失，
+   * 面板显示「配额查询失败」）。它的余额分两处：
+   *
+   * - `GET {openApi}/api/v1/adapter/user/account-context?include=user,plan,quota`
+   *   → `plan` 与 `quota`（个人号 total/used 常为 null，只有 remaining 可信）
+   * - `GET {openApi}/api/v1/adapter/user/wallets`
+   *   → 日/月/长期三个池的 `total_balance`
+   *
+   * 两者都读不到时返回 null（与其它渠道同语义：null=查不到，不是 0）。
+   */
+  if (product.id === 'qwenwork') {
+    return fetchQwenworkBalance(credential, product, fetcher)
+  }
+
   let response: Response
   try {
     response = await fetcher(`${product.openApiBase}${QODER_USAGE_PATH}`, {
@@ -383,6 +398,80 @@ export async function fetchQoderCreditBalance(
   // 而不是「余额为 0」——后者会让用户以为额度被清空了。
   if (packages.length === 0) return null
 
+  const total = roundCredits(packages.reduce((sum, pkg) => sum + pkg.remaining, 0))
+  return { total, packages, expiredTotal: 0 }
+}
+
+/**
+ * 千问办公的余额（account-context 的 plan/quota + wallets 三池）。
+ *
+ * ⚠️ 个人号 `quota.total` / `quota.used` 常为 `null` —— 此时**只能**用
+ * `remaining`，绝不按 total 反推已用比例（会编出一个上游没给过的数字）。
+ */
+async function fetchQwenworkBalance(
+  credential: QoderCredential,
+  product: QoderProduct,
+  fetcher: typeof fetch,
+): Promise<CreditBalance | null> {
+  const headers = await creditsHeaders(credential, product)
+  const getJson = async (path: string): Promise<Record<string, unknown> | undefined> => {
+    try {
+      const response = await fetcher(`${product.openApiBase}${path}`, {
+        method: 'GET', headers, signal: AbortSignal.timeout(QODER_CREDITS_TIMEOUT_MS),
+      })
+      if (!response.ok) return undefined
+      const body: unknown = await response.json().catch(() => undefined)
+      if (typeof body !== 'object' || body === null || Array.isArray(body)) return undefined
+      const root = body as Record<string, unknown>
+      const data = root.data
+      return typeof data === 'object' && data !== null && !Array.isArray(data)
+        ? data as Record<string, unknown>
+        : root
+    } catch {
+      return undefined
+    }
+  }
+
+  const packages: CreditPackage[] = []
+  const context = await getJson('/api/v1/adapter/user/account-context?include=user,plan,quota')
+  if (context !== undefined) {
+    const plan = (context.plan ?? {}) as Record<string, unknown>
+    const quota = (context.quota ?? {}) as Record<string, unknown>
+    const remaining = Number(quota.remaining)
+    const total = Number(quota.total)
+    if (Number.isFinite(remaining)) {
+      const name = typeof plan.name === 'string' && plan.name.trim() !== '' ? plan.name.trim() : '套餐额度'
+      packages.push({
+        name,
+        unit: 'credits',
+        remaining: roundCredits(Math.max(0, remaining)),
+        // total 缺失时用 remaining 兜底展示（不是「总量」，只避免面板出现 NaN）
+        total: Number.isFinite(total) && total > 0 ? roundCredits(total) : roundCredits(Math.max(0, remaining)),
+        used: Number.isFinite(total) && total > 0 ? roundCredits(Math.max(0, total - remaining)) : 0,
+        active: true,
+        cycleStartTime: '',
+        cycleEndTime: '',
+        expiredTime: '',
+      })
+    }
+  }
+
+  const wallets = await getJson('/api/v1/adapter/user/wallets')
+  if (wallets !== undefined) {
+    const labels: Record<string, string> = { daily_credits: '每日额度', monthly_credits: '每月额度', longterm_credits: '长期额度' }
+    for (const [key, label] of Object.entries(labels)) {
+      const balance = Number(wallets[key])
+      if (!Number.isFinite(balance)) continue
+      // 0 余额也列出来：用户需要看到「这个池是 0」而不是「没有这个池」
+      packages.push({
+        name: label, unit: 'credits', remaining: roundCredits(Math.max(0, balance)),
+        total: roundCredits(Math.max(0, balance)), used: 0, active: true,
+        cycleStartTime: '', cycleEndTime: '', expiredTime: '',
+      })
+    }
+  }
+
+  if (packages.length === 0) return null
   const total = roundCredits(packages.reduce((sum, pkg) => sum + pkg.remaining, 0))
   return { total, packages, expiredTotal: 0 }
 }

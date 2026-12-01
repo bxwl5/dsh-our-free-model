@@ -41343,6 +41343,7 @@ var QWENWORK = {
   userInfoPath: "/api/v1/adapter/user/account-context?include=user,plan,quota",
   walletsPath: "/api/v1/adapter/user/wallets",
   checkinEnabled: false,
+  modelScene: "qwork",
   redirectUri: "qwenwork-cn://",
   fallbackModels: QWENWORK_FALLBACK_MODELS
 };
@@ -41579,10 +41580,28 @@ function resolveChunkTimeoutMs3() {
 }
 var QODER_CATALOG_PATH = "/algo/api/v2/model/list?Encode=1";
 var QODER_CATALOG_TTL_MS = 36e5;
-function parseQoderCatalog(payload, fallbackModels = []) {
+function parseQoderCatalog(payload, fallbackModels = [], scene) {
   if (payload === null || typeof payload !== "object") return [];
-  const chat = payload.chat;
-  if (!Array.isArray(chat)) return [];
+  const record = payload;
+  const pickArray = (value) => Array.isArray(value) ? value : void 0;
+  let chat = pickArray(record.chat);
+  if (chat === void 0 && scene !== void 0 && scene !== "") {
+    chat = pickArray(record[scene]);
+    if (chat === void 0 && record.scenes !== null && typeof record.scenes === "object") {
+      chat = pickArray(record.scenes[scene]);
+    }
+    if (chat === void 0) {
+      for (const value of Object.values(record)) {
+        if (!Array.isArray(value) || value.length === 0) continue;
+        const first = value[0];
+        if (first !== null && typeof first === "object" && typeof first.key === "string") {
+          chat = value;
+          break;
+        }
+      }
+    }
+  }
+  if (chat === void 0) return [];
   const local = new Map(fallbackModels.map((model) => [model.id, model]));
   const out = [];
   const seen = /* @__PURE__ */ new Set();
@@ -41782,7 +41801,7 @@ var QoderAdapter = class extends LlmAdapter3 {
         });
         if (!response.ok) return;
         const payload = await response.json().catch(() => void 0);
-        const rows = parseQoderCatalog(payload, this.product.fallbackModels);
+        const rows = parseQoderCatalog(payload, this.product.fallbackModels, this.product.modelScene);
         if (rows.length > 0) {
           this.remoteModels = rows;
           this.remoteModelsAt = Date.now();
@@ -60238,6 +60257,9 @@ function toPackage(name2, quota, options = {}) {
   };
 }
 async function fetchQoderCreditBalance(credential, product, fetcher = fetch) {
+  if (product.id === "qwenwork") {
+    return fetchQwenworkBalance(credential, product, fetcher);
+  }
   let response;
   try {
     response = await fetcher(`${product.openApiBase}${QODER_USAGE_PATH}`, {
@@ -60274,6 +60296,71 @@ async function fetchQoderCreditBalance(credential, product, fetcher = fetch) {
         { expiredTime: readString4(item, "expiresAt") ?? readString4(item, "expires_at") ?? "" }
       );
       if (pkg !== void 0) packages.push(pkg);
+    }
+  }
+  if (packages.length === 0) return null;
+  const total = roundCredits(packages.reduce((sum, pkg) => sum + pkg.remaining, 0));
+  return { total, packages, expiredTotal: 0 };
+}
+async function fetchQwenworkBalance(credential, product, fetcher) {
+  const headers = await creditsHeaders(credential, product);
+  const getJson2 = async (path2) => {
+    try {
+      const response = await fetcher(`${product.openApiBase}${path2}`, {
+        method: "GET",
+        headers,
+        signal: AbortSignal.timeout(QODER_CREDITS_TIMEOUT_MS)
+      });
+      if (!response.ok) return void 0;
+      const body = await response.json().catch(() => void 0);
+      if (typeof body !== "object" || body === null || Array.isArray(body)) return void 0;
+      const root = body;
+      const data = root.data;
+      return typeof data === "object" && data !== null && !Array.isArray(data) ? data : root;
+    } catch {
+      return void 0;
+    }
+  };
+  const packages = [];
+  const context = await getJson2("/api/v1/adapter/user/account-context?include=user,plan,quota");
+  if (context !== void 0) {
+    const plan = context.plan ?? {};
+    const quota = context.quota ?? {};
+    const remaining = Number(quota.remaining);
+    const total2 = Number(quota.total);
+    if (Number.isFinite(remaining)) {
+      const name2 = typeof plan.name === "string" && plan.name.trim() !== "" ? plan.name.trim() : "\u5957\u9910\u989D\u5EA6";
+      packages.push({
+        name: name2,
+        unit: "credits",
+        remaining: roundCredits(Math.max(0, remaining)),
+        // total 缺失时用 remaining 兜底展示（不是「总量」，只避免面板出现 NaN）
+        total: Number.isFinite(total2) && total2 > 0 ? roundCredits(total2) : roundCredits(Math.max(0, remaining)),
+        used: Number.isFinite(total2) && total2 > 0 ? roundCredits(Math.max(0, total2 - remaining)) : 0,
+        active: true,
+        cycleStartTime: "",
+        cycleEndTime: "",
+        expiredTime: ""
+      });
+    }
+  }
+  const wallets = await getJson2("/api/v1/adapter/user/wallets");
+  if (wallets !== void 0) {
+    const labels = { daily_credits: "\u6BCF\u65E5\u989D\u5EA6", monthly_credits: "\u6BCF\u6708\u989D\u5EA6", longterm_credits: "\u957F\u671F\u989D\u5EA6" };
+    for (const [key, label] of Object.entries(labels)) {
+      const balance = Number(wallets[key]);
+      if (!Number.isFinite(balance)) continue;
+      packages.push({
+        name: label,
+        unit: "credits",
+        remaining: roundCredits(Math.max(0, balance)),
+        total: roundCredits(Math.max(0, balance)),
+        used: 0,
+        active: true,
+        cycleStartTime: "",
+        cycleEndTime: "",
+        expiredTime: ""
+      });
     }
   }
   if (packages.length === 0) return null;

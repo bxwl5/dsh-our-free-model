@@ -524,10 +524,40 @@ const QODER_CATALOG_TTL_MS = 3_600_000
 export function parseQoderCatalog(
   payload: unknown,
   fallbackModels: readonly QoderFallbackModel[] = [],
+  scene?: string,
 ): QoderFallbackModel[] {
   if (payload === null || typeof payload !== 'object') return []
-  const chat = (payload as Record<string, unknown>).chat
-  if (!Array.isArray(chat)) return []
+  const record = payload as Record<string, unknown>
+  /**
+   * 目录的**两种形态**：
+   *
+   * - Qoder 两站：`{ chat: [...] }`（单一场景）；
+   * - 千问办公：**按 scene 分组的表**（其 `modelScene` 是 `qwork`），
+   *   形如 `{ qwork: [...] }` / `{ scenes: { qwork: [...] } }`。
+   *
+   * ⚠️ 只读 `chat` 的旧实现会让千问办公的目录**永远解析出 0 条** —— 表现为
+   * 「获取模型列表及费率失败」，而登录与推理都正常（用户实测报障）。
+   */
+  const pickArray = (value: unknown): unknown[] | undefined => (Array.isArray(value) ? value : undefined)
+  let chat = pickArray(record.chat)
+  if (chat === undefined && scene !== undefined && scene !== '') {
+    chat = pickArray(record[scene])
+    if (chat === undefined && record.scenes !== null && typeof record.scenes === 'object') {
+      chat = pickArray((record.scenes as Record<string, unknown>)[scene])
+    }
+    if (chat === undefined) {
+      // 兜底：任何「元素是带 key 的对象」的数组都当作目录（字段名不写死）
+      for (const value of Object.values(record)) {
+        if (!Array.isArray(value) || value.length === 0) continue
+        const first = value[0]
+        if (first !== null && typeof first === 'object' && typeof (first as Record<string, unknown>).key === 'string') {
+          chat = value
+          break
+        }
+      }
+    }
+  }
+  if (chat === undefined) return []
   const local = new Map(fallbackModels.map((model) => [model.id, model]))
   const out: QoderFallbackModel[] = []
   const seen = new Set<string>()
@@ -753,7 +783,7 @@ export class QoderAdapter extends LlmAdapter {
         })
         if (!response.ok) return
         const payload: unknown = await response.json().catch(() => undefined)
-        const rows = parseQoderCatalog(payload, this.product.fallbackModels)
+        const rows = parseQoderCatalog(payload, this.product.fallbackModels, this.product.modelScene)
         if (rows.length > 0) {
           this.remoteModels = rows
           this.remoteModelsAt = Date.now()
