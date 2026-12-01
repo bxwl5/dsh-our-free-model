@@ -1530,27 +1530,18 @@ window.__ModuleLoader__.load({
  *（上一版就是这么炸的）。
  */
 /*
- * 一行布局（用户 2026-12-01 定稿）：**操作按钮靠最左**、**账号/模型信息靠最右**，
- * 中间留白。DOM 里信息在前、按钮在后，所以用 order 调换视觉顺序而不是重排节点
- *（重排会让「余额 → 站别切换」这类依附关系失去上下文）。
- */
-/*
- * 一行布局（用户 2026-12-01 定稿）：按钮靠最左、账号/模型/余额靠最右，中间留白。
+ * 渠道卡片的「信息行 + 操作行」（用户 2026-12-01 定稿，两行）：
  *
- * ⚠️ 关键约束：ofm_chanmeta 内部**绝不能折行** —— 它包含「账号 / 模型 / 余额 /
- * zcode 站别切换」四段，一旦允许 wrap，窄屏下末尾的 cn、z.ai 会自己掉到上一行
- * 单独占一行（用户截图实测）。所以 meta 用 nowrap，空间不足时由它自己收缩
- * （min-width:0 + 文字省略），而不是把子元素挤到别处。
+ *   第一行：账号 3/3 · 模型 1/2 · 剩余 Token 0 · [cn|z.ai]   ← 右对齐、不折行
+ *   第二行：添加账号 续期 刷新余额 签到 ▶账号 ▶模型            ← 左对齐
+ *
+ * ⚠️ 曾经把两行并成一行（按钮左、信息右），窄卡片里文字直接重叠 ——
+ * 信息段和按钮段都需要横向空间，合成一行放不下。必须保持两行。
  */
-.ofm_chanrow{display:flex;align-items:center;gap:10px;flex-wrap:nowrap}
-.ofm_chanrow .ofm_chanacts{order:1;flex:0 0 auto;margin-left:0}
-.ofm_chanrow .ofm_chanmeta{order:2;flex:0 1 auto;margin-left:auto;min-width:0;flex-wrap:nowrap}
+.ofm_chanmeta{justify-content:flex-end;flex-wrap:nowrap}
+.ofm_chanmeta > span{flex:0 0 auto;white-space:nowrap}
+.ofm_chanmeta > .ofm_seg{flex:0 0 auto}
 .ofm_chanacts{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:5px;align-items:center}
-/* 账号/模型信息靠右对齐（最右侧贴边），内部一次排开。 */
-.ofm_chanrow .ofm_chanmeta{justify-content:flex-end}
-/* 余额与站别切换这段不允许被压缩，否则「剩余 Token 0 [cn z.ai]」会被挤断。 */
-.ofm_chanrow .ofm_chanmeta > span{flex:0 0 auto;white-space:nowrap}
-.ofm_chanrow .ofm_chanmeta > .ofm_seg{flex:0 0 auto}
 /**
  * 渠道卡片操作按钮（用户 2026-10-27：太丑、样式不统一、太大把「账号/模型」挤走）。
  *
@@ -3925,7 +3916,6 @@ window.__ModuleLoader__.load({
             h('span', { className: `ofm_dot ${connected ? 'ok' : status?.closed === true ? 'err' : ''}` }),
             stateText)),
         h('p', { className: 'ofm_note' }, channel.note),
-        h('div', { className: 'ofm_chanrow' },
         h('div', { className: 'ofm_chanmeta' },
           h('span', null, `${t('chan.meta.accounts')} `, h('b', null, `${enabledCount}/${accountsCount}`)),
           h('span', null, `${t('chan.meta.models')} `, h('b', null, modelsTotal === 0 ? '—' : `${modelsTotal - modelsOff}/${modelsTotal}`)),
@@ -3981,7 +3971,6 @@ window.__ModuleLoader__.load({
               h('svg', { viewBox: '0 0 12 12', 'aria-hidden': 'true' }, h('path', { d: 'M3 1.5l6 4.5-6 4.5z' })),
               t('chan.fold.models'), models === undefined ? null : ` (${models.length})`)),
           ),
-        ),
         /*
          * 粘贴输入区**移出** `ofm_chanacts`。
          *
