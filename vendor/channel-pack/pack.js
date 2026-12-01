@@ -41425,6 +41425,7 @@ function cosySignaturePath(requestUrl) {
 }
 function buildCosyHeaders(body, requestUrl, identity, now = Date.now(), options = {}) {
   const cosyVersion = options.cosyVersion ?? QODER_COSY_VERSION;
+  const clientType = options.clientType ?? CLIENT_TYPE;
   if (identity.userId === "") throw new Error("Qoder \u8D26\u53F7\u7F3A\u5C11\u7528\u6237\u6807\u8BC6\uFF0C\u65E0\u6CD5\u7B7E\u540D");
   if (identity.authToken === "") throw new Error("Qoder \u8D26\u53F7\u7F3A\u5C11\u8BBF\u95EE\u4EE4\u724C\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55");
   const aesKey = randomBytes3(32).toString("hex").slice(0, 16);
@@ -41439,6 +41440,7 @@ function buildCosyHeaders(body, requestUrl, identity, now = Date.now(), options 
   const bodyBytes = body ?? Buffer.alloc(0);
   const signature = createHash3("md5").update(payload).update("\n").update(cosyKey).update("\n").update(timestamp).update("\n").update(bodyBytes).update("\n").update(sigPath).digest("hex");
   const bodyHash = createHash3("md5").update(bodyBytes).digest("hex");
+  const businessProduct = options.businessProduct;
   return {
     Authorization: `Bearer COSY.${payload}.${signature}`,
     "Cosy-Key": cosyKey,
@@ -41449,7 +41451,7 @@ function buildCosyHeaders(body, requestUrl, identity, now = Date.now(), options 
     "Cosy-Machinetoken": identity.machineId,
     "Cosy-Machinetype": MACHINE_TYPE,
     "Cosy-Machineos": machineOs(),
-    "Cosy-Clienttype": CLIENT_TYPE,
+    "Cosy-Clienttype": clientType,
     "Cosy-Clientip": CLIENT_IP,
     "Cosy-Bodyhash": bodyHash,
     "Cosy-Bodylength": String(bodyBytes.length),
@@ -41458,7 +41460,8 @@ function buildCosyHeaders(body, requestUrl, identity, now = Date.now(), options 
     "Cosy-Organization-Id": "",
     "Cosy-Organization-Tags": "",
     "Login-Version": LOGIN_VERSION,
-    "X-Request-Id": requestId
+    "X-Request-Id": requestId,
+    ...businessProduct === void 0 || businessProduct === "" ? {} : { "Business-Product": businessProduct }
   };
 }
 
@@ -41793,7 +41796,12 @@ var QoderAdapter = class extends LlmAdapter3 {
           machineId: credential.machine_id
         }, Date.now(), {
           // 产品级 cosy 版本：Qoder 1.1.69 / 千问办公 1.1.59（见 product 注释）。
-          ...this.product.cosyVersion === void 0 ? {} : { cosyVersion: this.product.cosyVersion }
+          ...this.product.cosyVersion === void 0 ? {} : { cosyVersion: this.product.cosyVersion },
+          // 客户端身份也按产品走：千问办公的目录请求带 `Cosy-Clienttype: 6` +
+          // `Business-Product: qoder_work`。用 Qoder 的 5 会被判成别的客户端，
+          // 目录被拒 → 界面只剩兜底表那 3 个模型（用户实测「magpie 那边十几个」）。
+          ...this.product.sashClientType === void 0 ? {} : { clientType: this.product.sashClientType },
+          ...this.product.clientMetadata?.business_product === void 0 ? {} : { businessProduct: this.product.clientMetadata.business_product }
         });
         const response = await this.fetchImpl(url, {
           method: "GET",
@@ -67741,6 +67749,7 @@ function registerChannelPackEndpoints(ctx, pool, codearts, buddy, workbuddy, qod
               break;
             case QODER.id:
             case QODER_CN.id:
+            case QWENWORK.id:
               await requireQoderFamily(entry.provider).auth.refreshAccountCredential(entry.credentialRef, pool, entry.id);
               break;
             case TRAE.id:

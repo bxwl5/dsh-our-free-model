@@ -2621,6 +2621,7 @@ function registerChannelPackEndpoints(
               break
             case QODER.id:
             case QODER_CN.id:
+            case QWENWORK.id:
               // 同协议族：按 provider 找到对应实例。
               // ⚠️ 只刷传入的这个 ref，不碰默认单凭据 ref（历史缺陷同因）。
               // ⚠️ **不要**图省事写 `qoder.refreshAccountCredential(...)` ——

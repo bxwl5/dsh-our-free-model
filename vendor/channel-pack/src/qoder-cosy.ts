@@ -244,9 +244,16 @@ export function buildCosyHeaders(
    * {@link QWENWORK_COSY_VERSION}（1.1.59）。两者**不能互换** ——
    * 对端按它判断协议代次，写错表现为鉴权通过但业务接口报错。
    */
-  options: { cosyVersion?: string } = {},
+  options: {
+    cosyVersion?: string
+    /** `Cosy-Clienttype` 覆盖。Qoder 用 5，千问办公是 6（magpie `clientType: '6'`）。 */
+    clientType?: string
+    /** 业务产品标识：千问办公是 `qoder_work`（Qoder 两站不带）。 */
+    businessProduct?: string
+  } = {},
 ): Record<string, string> {
   const cosyVersion = options.cosyVersion ?? QODER_COSY_VERSION
+  const clientType = options.clientType ?? CLIENT_TYPE
   if (identity.userId === '') throw new Error('Qoder 账号缺少用户标识，无法签名')
   if (identity.authToken === '') throw new Error('Qoder 账号缺少访问令牌，请重新登录')
 
@@ -276,6 +283,7 @@ export function buildCosyHeaders(
     .digest('hex')
   const bodyHash = createHash('md5').update(bodyBytes).digest('hex')
 
+  const businessProduct = options.businessProduct
   return {
     Authorization: `Bearer COSY.${payload}.${signature}`,
     'Cosy-Key': cosyKey,
@@ -286,7 +294,7 @@ export function buildCosyHeaders(
     'Cosy-Machinetoken': identity.machineId,
     'Cosy-Machinetype': MACHINE_TYPE,
     'Cosy-Machineos': machineOs(),
-    'Cosy-Clienttype': CLIENT_TYPE,
+    'Cosy-Clienttype': clientType,
     'Cosy-Clientip': CLIENT_IP,
     'Cosy-Bodyhash': bodyHash,
     'Cosy-Bodylength': String(bodyBytes.length),
@@ -296,5 +304,8 @@ export function buildCosyHeaders(
     'Cosy-Organization-Tags': '',
     'Login-Version': LOGIN_VERSION,
     'X-Request-Id': requestId,
+    ...businessProduct === undefined || businessProduct === ''
+      ? {}
+      : { 'Business-Product': businessProduct },
   }
 }

@@ -776,6 +776,13 @@ export class QoderAdapter extends LlmAdapter {
         }, Date.now(), {
           // 产品级 cosy 版本：Qoder 1.1.69 / 千问办公 1.1.59（见 product 注释）。
           ...this.product.cosyVersion === undefined ? {} : { cosyVersion: this.product.cosyVersion },
+          // 客户端身份也按产品走：千问办公的目录请求带 `Cosy-Clienttype: 6` +
+          // `Business-Product: qoder_work`。用 Qoder 的 5 会被判成别的客户端，
+          // 目录被拒 → 界面只剩兜底表那 3 个模型（用户实测「magpie 那边十几个」）。
+          ...this.product.sashClientType === undefined ? {} : { clientType: this.product.sashClientType },
+          ...this.product.clientMetadata?.business_product === undefined
+            ? {}
+            : { businessProduct: this.product.clientMetadata.business_product },
         })
         const response = await this.fetchImpl(url, {
           method: 'GET',
