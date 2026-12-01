@@ -5707,12 +5707,17 @@ function renderScheduler() {
           ),
         );
       }
+      const nowD = new Date();
       for (const rel of relayPending) {
         const d = new Date(Number(rel.relayAtMs) || 0);
         if (!Number.isFinite(d.getTime())) continue;
+        const sameDay =
+          d.getFullYear() === nowD.getFullYear() &&
+          d.getMonth() === nowD.getMonth() &&
+          d.getDate() === nowD.getDate();
         nr.append(
           el("div", { class: "next-run" },
-            el("time", { text: `约 ${p(d.getHours())}:${p(d.getMinutes())}` }),
+            el("time", { text: `${sameDay ? "约" : "明天"} ${p(d.getHours())}:${p(d.getMinutes())}` }),
             el("span", { text: `猫猫旅行接力 · ${rel.nickname || rel.uid}` }),
           ),
         );
@@ -6075,6 +6080,11 @@ function handleSSE(evt) {
     const legs = (evt.legs ?? []).map(legName).join(" + ");
     if (evt.event === "fire") {
       toast(`排程触发：${evt.hour}:00 窗口 · ${legs}`);
+      loadState({ quiet: true });
+    } else if (evt.event === "relay") {
+      toast("排程触发：猫猫旅行自动接力");
+      loadState({ quiet: true });
+    } else if (evt.event === "relay-sync") {
       loadState({ quiet: true });
     } else if (evt.event === "skip") {
       toast(`排程跳过 ${evt.hour}:00 窗口（${legs || "—"}）：${evt.reason || "无可参与账号"}`, "warn", 7000);

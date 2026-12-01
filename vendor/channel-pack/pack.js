@@ -67713,7 +67713,10 @@ function registerChannelPackEndpoints(ctx, pool, codearts, buddy, workbuddy, qod
             logs: state.runs.slice(-50),
             legs: WORKBUDDY_TASK_LEGS,
             // 已实现的腿 = 我们自己的两条 + vendored 引擎接进来的那些
-            implementedLegs: [...WORKBUDDY_TASK_IMPLEMENTED_LEGS, ...(await loadWorkbuddyEngine())?.ENGINE_LEGS ?? []],
+            implementedLegs: [.../* @__PURE__ */ new Set([
+              ...WORKBUDDY_TASK_IMPLEMENTED_LEGS,
+              ...(await loadWorkbuddyEngine())?.ENGINE_LEGS ?? []
+            ])],
             minGapMs: WORKBUDDY_TASK_MIN_GAP_MS
           }
         };
