@@ -63064,7 +63064,13 @@ function pickScheduledLegs(settings, nowMs, implemented = ["streak", "travel"]) 
   });
 }
 var ENGINE_CANDIDATES = [
+  // 源码树：vendor/channel-pack/src/* → vendor/workbuddy-tasks/
   "../../workbuddy-tasks/bridge.mjs",
+  // 插件包：vendor/channel-pack/pack.js → vendor/workbuddy-tasks/
+  "../workbuddy-tasks/bridge.mjs",
+  // Docker：/app/packages/standalone/channels/business.mjs → /app/vendor/workbuddy-tasks/
+  "../../../vendor/workbuddy-tasks/bridge.mjs",
+  // Docker（构建时拷到打平目录的情况）
   "../workbuddy-tasks/bridge.mjs",
   "./workbuddy-tasks/bridge.mjs"
 ];
