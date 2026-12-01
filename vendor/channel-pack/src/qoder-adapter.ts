@@ -539,13 +539,28 @@ export function parseQoderCatalog(
    * 「获取模型列表及费率失败」，而登录与推理都正常（用户实测报障）。
    */
   const pickArray = (value: unknown): unknown[] | undefined => (Array.isArray(value) ? value : undefined)
-  let chat = pickArray(record.chat)
-  if (chat === undefined && scene !== undefined && scene !== '') {
+  /** 该次解析是否走「产品 scene 表」（决定是否剔除 auto/default 别名）。 */
+  const usesScene = scene !== undefined && scene !== ''
+  /**
+   * ⚠️ 判据必须是「**非空**的 scene 数组优先」，不能是「有 scene 键就用」——
+   * 千问办公的响应里 `chat` 与 `qwork` **同时存在**，且 `chat` 是**空数组**
+   * （实测：`{chat:[],developer:[],…,qwork:[14 条]}`）。旧的「先取 chat、
+   * 不是 undefined 就收工」写法会让 14 条模型永远解析不出来。
+   */
+  const sceneArray = scene === undefined || scene === ''
+    ? undefined
+    : pickArray(record[scene])
+      ?? (record.scenes !== null && typeof record.scenes === 'object'
+        ? pickArray((record.scenes as Record<string, unknown>)[scene])
+        : undefined)
+  let chat = sceneArray !== undefined && sceneArray.length > 0 ? sceneArray : pickArray(record.chat)
+  if ((chat === undefined || chat.length === 0) && scene !== undefined && scene !== '') {
     chat = pickArray(record[scene])
     if (chat === undefined && record.scenes !== null && typeof record.scenes === 'object') {
       chat = pickArray((record.scenes as Record<string, unknown>)[scene])
     }
-    if (chat === undefined) {
+    if (chat === undefined || chat.length === 0) {
+      chat = undefined
       // 兜底：任何「元素是带 key 的对象」的数组都当作目录（字段名不写死）
       for (const value of Object.values(record)) {
         if (!Array.isArray(value) || value.length === 0) continue
@@ -565,6 +580,21 @@ export function parseQoderCatalog(
     if (raw === null || typeof raw !== 'object') continue
     const item = raw as Record<string, unknown>
     const key = typeof item.key === 'string' ? item.key.trim() : ''
+    // ⚠️ 这里**不按 `enable` 剔除**：magpie 的判据是
+    // `.filter(m => site.listAllModels || m.enable)` —— 千问办公是
+    // `listAllModels: true`，含义是「qwork scene 带的是整份目录，关着的也要列出来」
+    //（用户可以在面板里重新打开）。按 enable 剔掉会让「上游关着的模型」在插件里
+    // 彻底消失，连开关都摸不到。真正该剔的只有路由别名 auto/default。
+    if (key === '') continue
+    /**
+     * ⚠️ 只对**使用 scene 的站点**剔除 `auto` / `default` 别名。
+     *
+     * Qoder 两站的目录里 `auto` 是**真实可选模型**（线上就显示「自动 · x0.3」），
+     * 一律剔掉会让它从模型列表消失（本项目既有用例锁着这一点）。
+     * 千问办公（`modelScene: qwork`）的 qwork 表里 auto/default 是路由别名，
+     * 与 magpie 的 `!['','auto','default'].includes(key)` 同款处理。
+     */
+    if (usesScene && (key === 'auto' || key === 'default')) continue
     const displayName = typeof item.display_name === 'string' ? item.display_name.trim() : ''
     // ⚠️ 只有 key 是必需的。`display_name` 缺失的条目按既有约定**跳过**（无法
     // 给出可读名）；但 `display_name` **等于内部编码**时不能原样显示 —— 那会让
@@ -579,7 +609,16 @@ export function parseQoderCatalog(
       : displayName
     // 上下文窗口：取档位表的**最大档**（官方客户端只认档位表；max_input_tokens
     // 经常自相矛盾，兜底表注释里有 CN dmodel 的实例）。
+    // 上下文窗口：magpie 的 modelInfo 取 `windows` 的最后一档，没有就退
+    // `max_input_tokens`，再没有才用默认。千问办公的 qwork 行**没有**
+    // `context_config`（那是 Qoder 的字段），只有 `max_input_tokens`。
     let contextWindow = 200_000
+    const windows = Array.isArray(item.windows) ? item.windows.filter((w): w is number => typeof w === 'number' && w > 0) : []
+    if (windows.length > 0) contextWindow = Math.max(...windows)
+    else {
+      const maxInput = Number(item.max_input_tokens)
+      if (Number.isFinite(maxInput) && maxInput > 0) contextWindow = maxInput
+    }
     const contextConfig = item.context_config
     if (contextConfig !== null && typeof contextConfig === 'object') {
       for (const tier of Object.values(contextConfig as Record<string, unknown>)) {

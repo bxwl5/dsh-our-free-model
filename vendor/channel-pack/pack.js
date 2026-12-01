@@ -41595,13 +41595,16 @@ function parseQoderCatalog(payload, fallbackModels = [], scene) {
   if (payload === null || typeof payload !== "object") return [];
   const record = payload;
   const pickArray = (value) => Array.isArray(value) ? value : void 0;
-  let chat = pickArray(record.chat);
-  if (chat === void 0 && scene !== void 0 && scene !== "") {
+  const usesScene = scene !== void 0 && scene !== "";
+  const sceneArray = scene === void 0 || scene === "" ? void 0 : pickArray(record[scene]) ?? (record.scenes !== null && typeof record.scenes === "object" ? pickArray(record.scenes[scene]) : void 0);
+  let chat = sceneArray !== void 0 && sceneArray.length > 0 ? sceneArray : pickArray(record.chat);
+  if ((chat === void 0 || chat.length === 0) && scene !== void 0 && scene !== "") {
     chat = pickArray(record[scene]);
     if (chat === void 0 && record.scenes !== null && typeof record.scenes === "object") {
       chat = pickArray(record.scenes[scene]);
     }
-    if (chat === void 0) {
+    if (chat === void 0 || chat.length === 0) {
+      chat = void 0;
       for (const value of Object.values(record)) {
         if (!Array.isArray(value) || value.length === 0) continue;
         const first = value[0];
@@ -41620,6 +41623,8 @@ function parseQoderCatalog(payload, fallbackModels = [], scene) {
     if (raw === null || typeof raw !== "object") continue;
     const item = raw;
     const key = typeof item.key === "string" ? item.key.trim() : "";
+    if (key === "") continue;
+    if (usesScene && (key === "auto" || key === "default")) continue;
     const displayName = typeof item.display_name === "string" ? item.display_name.trim() : "";
     if (key === "" || displayName === "") continue;
     if (seen.has(key)) continue;
@@ -41627,6 +41632,12 @@ function parseQoderCatalog(payload, fallbackModels = [], scene) {
     const localName = local.get(key)?.name;
     const name2 = displayName === key && localName !== void 0 && localName !== key ? localName : displayName;
     let contextWindow = 2e5;
+    const windows = Array.isArray(item.windows) ? item.windows.filter((w) => typeof w === "number" && w > 0) : [];
+    if (windows.length > 0) contextWindow = Math.max(...windows);
+    else {
+      const maxInput = Number(item.max_input_tokens);
+      if (Number.isFinite(maxInput) && maxInput > 0) contextWindow = maxInput;
+    }
     const contextConfig = item.context_config;
     if (contextConfig !== null && typeof contextConfig === "object") {
       for (const tier of Object.values(contextConfig)) {
