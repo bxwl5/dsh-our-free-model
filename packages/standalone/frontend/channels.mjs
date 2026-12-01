@@ -70,11 +70,45 @@ function ChannelTools({ summary }) {
    * 余额单独取：`credits.balances` 要打上游（每个账号一次），比上面三个只读
    * RPC 慢得多。分开请求就不会因为余额超时把整张卡卡住；失败只显示一行原因。
    */
+  const [claimed, setClaimed] = React.useState({})
   const loadCredits = React.useCallback(async () => {
     setCreditError('')
     try {
-      const value = await rpc('credits.balances', { provider })
-      setCredits(value?.accounts ?? [])
+      const [value, auto] = await Promise.all([
+        rpc('credits.balances', { provider }),
+        // 今日已领增量：与插件端同一口径（`usage.autoCheckin` 里 outcome=claimed 的
+        // amount）。失败不影响余额本身，只是没有 (+N)。
+        rpc('usage.autoCheckin').catch(() => undefined),
+      ])
+      const accounts = value?.accounts ?? []
+      setCredits(accounts)
+      /**
+       * 逐账号「今日已领」——**与插件端 `todayClaimedAmount` 同一套判据**：
+       *
+       * 1. 优先自动签到的逐账号台账（`usage.autoCheckin().results` 里
+       *    `outcome === 'claimed'` 的行）——它记录的是「今天真的领到的」；
+       * 2. 没有台账行时回落到渠道自身的 `credits.balances` 里的 `status`
+       *    （只有部分渠道会回 `todayCheckedIn` / `todayCredit`）。
+       *
+       * ⚠️ token 与积分量纲不同，不能混成一个合计（插件端也是分开显示的）。
+       */
+      const next = {}
+      const results = auto?.autoCheckin?.results ?? []
+      for (const row of accounts) {
+        const hit = results.find(entry => entry?.provider === provider
+          && entry?.accountId === row.accountId && entry?.outcome === 'claimed')
+        let amount
+        let unit = 'credit'
+        if (hit !== undefined) {
+          amount = Number(hit.amount)
+          unit = hit.unit === 'token' ? 'token' : 'credit'
+        } else if (row?.status?.todayCheckedIn === true) {
+          amount = Number(row.status.todayCredit)
+        }
+        if (!Number.isFinite(amount) || amount <= 0) continue
+        next[row.accountId] = { amount, unit }
+      }
+      setClaimed(next)
     } catch (error) {
       setCredits(undefined)
       setCreditError(error?.message ?? String(error))
@@ -131,9 +165,21 @@ function ChannelTools({ summary }) {
       if (rows.length === 0) return h('p', { className: 'ofm_note' }, '未返回余额数据')
       const sum = rows.reduce((total, row) => total + Number(row.balance.total), 0)
       const text = sum >= 10000 ? `${(sum / 1000).toFixed(1)}K` : `${Math.round(sum * 100) / 100}`
-      const detail = rows.map(row => `${row.nickname ?? row.accountId}：${Math.round(Number(row.balance.total) * 100) / 100}`).join(' · ')
+      // 合计只加**积分**增量（token 量纲不同，混加会得出没意义的数字 —— 插件端同样分开）
+      const bonus = Object.values(claimed)
+        .filter(item => item.unit !== 'token')
+        .reduce((total, item) => total + item.amount, 0)
+      const detail = rows.map(row => {
+        const plus = claimed[row.accountId]
+        const base = `${row.nickname ?? row.accountId}：${Math.round(Number(row.balance.total) * 100) / 100}`
+        if (plus === undefined) return base
+        return plus.unit === 'token' ? `${base} (+${plus.amount}token)` : `${base} (+${plus.amount})`
+      }).join(' · ')
       return h('div', { className: 'ofm_row' },
-        h('span', { className: 'ofm_note', title: detail }, `剩余积分 ${text}`),
+        h('span', { className: 'ofm_note', title: detail },
+          `剩余积分 ${text}`,
+          // 「剩余积分 12,345 (+200)」—— 增量跟在余额后面（与插件端同款）
+          bonus > 0 ? h('span', { className: 'ofm_creditdelta' }, ` (+${Math.round(bonus * 100) / 100})`) : null),
         h('button', { className: 'ofm_btn', disabled: busy, onClick: () => { void loadCredits() } }, '刷新余额'))
     })(),
     h('div', { className: 'ofm_row' },

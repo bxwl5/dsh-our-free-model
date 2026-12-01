@@ -4550,3 +4550,6 @@ input:disabled, select:disabled, textarea:disabled, .ui-input:disabled {
   margin-left: auto !important;
 }
 /* ==== 夜主题·工作空间卡片修复 END ==== */
+
+/* 「剩余积分 12,345 (+200)」里的增量片段：小一号、次要色，不抢余额本身。 */
+.ofm_creditdelta{font-size:.85em;opacity:.75;font-weight:500}
