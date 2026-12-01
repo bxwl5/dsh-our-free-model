@@ -416,7 +416,7 @@ export class QoderAuth extends Service {
            */
           ...qwenworkClientHeaders(),
         },
-        body: JSON.stringify(qoderRefreshBody(credential)),
+        body: JSON.stringify(qoderRefreshBody(credential, this.product)),
         signal: AbortSignal.timeout(QODER_REQUEST_TIMEOUT_MS),
       })
     } catch (error) {

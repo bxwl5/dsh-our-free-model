@@ -289,11 +289,24 @@ export function isQoderExpired(credential: QoderCredential, nowMs: number = Date
  * 且 `machine_token` 来自 UMID 子系统（本插件没有）—— 故只发
  * `refresh_token` 与 `machine_id`。
  */
-export function qoderRefreshBody(credential: QoderCredential): Record<string, string> {
-  return {
-    refresh_token: credential.refresh_token ?? '',
-    machine_id: credential.machine_id,
+export function qoderRefreshBody(
+  credential: QoderCredential,
+  product?: QoderProduct,
+): Record<string, string> {
+  const refreshToken = credential.refresh_token ?? ''
+  // 声明了 deviceRefreshTarget 的产品（千问办公 `c`）要的是另一套字段：
+  // `{refresh_token, target, client_id, redirect_uri}`。用 Qoder 那套
+  // `{refresh_token, machine_id}` 会直接被上游拒成
+  // `400 INVALID_REFRESH_REQUEST`（用户实测）。
+  if (product?.deviceRefreshTarget !== undefined && product.deviceRefreshTarget !== '') {
+    const body: Record<string, string> = { refresh_token: refreshToken, target: product.deviceRefreshTarget }
+    if (product.clientId !== '' && product.redirectUri !== undefined && product.redirectUri !== '') {
+      body.client_id = product.clientId
+      body.redirect_uri = product.redirectUri
+    }
+    return body
   }
+  return { refresh_token: refreshToken, machine_id: credential.machine_id }
 }
 
 /** 取 Bearer 令牌（`security_oauth_token` 优先，与源码一致）。 */

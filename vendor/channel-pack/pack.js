@@ -40500,11 +40500,17 @@ function isQoderExpired(credential, nowMs = Date.now()) {
   const expiresAt = qoderCredentialExpiresAtMs(credential);
   return expiresAt !== void 0 && expiresAt <= nowMs;
 }
-function qoderRefreshBody(credential) {
-  return {
-    refresh_token: credential.refresh_token ?? "",
-    machine_id: credential.machine_id
-  };
+function qoderRefreshBody(credential, product) {
+  const refreshToken2 = credential.refresh_token ?? "";
+  if (product?.deviceRefreshTarget !== void 0 && product.deviceRefreshTarget !== "") {
+    const body = { refresh_token: refreshToken2, target: product.deviceRefreshTarget };
+    if (product.clientId !== "" && product.redirectUri !== void 0 && product.redirectUri !== "") {
+      body.client_id = product.clientId;
+      body.redirect_uri = product.redirectUri;
+    }
+    return body;
+  }
+  return { refresh_token: refreshToken2, machine_id: credential.machine_id };
 }
 function qoderBearerToken(credential) {
   const token = credential.security_oauth_token;
@@ -41343,6 +41349,7 @@ var QWENWORK = {
   userInfoPath: "/api/v1/adapter/user/account-context?include=user,plan,quota",
   walletsPath: "/api/v1/adapter/user/wallets",
   checkinEnabled: false,
+  deviceRefreshTarget: "c",
   modelScene: "qwork",
   redirectUri: "qwenwork-cn://",
   fallbackModels: QWENWORK_FALLBACK_MODELS
@@ -49775,7 +49782,7 @@ var QoderAuth = class extends Service4 {
            */
           ...qwenworkClientHeaders()
         },
-        body: JSON.stringify(qoderRefreshBody(credential)),
+        body: JSON.stringify(qoderRefreshBody(credential, this.product)),
         signal: AbortSignal.timeout(QODER_REQUEST_TIMEOUT_MS)
       });
     } catch (error) {
@@ -76397,6 +76404,9 @@ function apply(ctx, config = {}) {
     workbuddy: pruned("workbuddy", workbuddyAdapter),
     qoder: pruned(QODER.id, qoderAdapter),
     qodercn: pruned(QODER_CN.id, qoderCnAdapter),
+    // 千问办公：漏了这一行会让「模型数量恒为 0」「model.refresh 报不支持」
+    // 「目录永远走不到远端」—— 但它不会报任何错，只是安静地少一个渠道。
+    qwenwork: pruned(QWENWORK.id, qwenworkAdapter),
     trae: pruned(TRAE.id, traeAdapter),
     cline: pruned(CLINE.id, clineAdapter),
     loomy: pruned(LOOMY.id, loomyAdapter),

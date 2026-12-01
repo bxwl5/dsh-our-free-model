@@ -2606,6 +2606,9 @@ const zcodeAdapter = registerZcodeLlm(ctx, {
     workbuddy: pruned('workbuddy', workbuddyAdapter),
     qoder: pruned(QODER.id, qoderAdapter),
     qodercn: pruned(QODER_CN.id, qoderCnAdapter),
+    // 千问办公：漏了这一行会让「模型数量恒为 0」「model.refresh 报不支持」
+    // 「目录永远走不到远端」—— 但它不会报任何错，只是安静地少一个渠道。
+    qwenwork: pruned(QWENWORK.id, qwenworkAdapter),
     trae: pruned(TRAE.id, traeAdapter),
     cline: pruned(CLINE.id, clineAdapter),
     loomy: pruned(LOOMY.id, loomyAdapter),

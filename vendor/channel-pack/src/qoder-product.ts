@@ -315,6 +315,14 @@ export interface QoderProduct {
    *（`parseQoderCatalog` 的第三个参数），以及推理请求体里的 `model_scene`。
    * Qoder 两站没有这个概念，缺省即可。 */
   modelScene?: string
+  /**
+   * 设备码续期的 `target`（千问办公是 `c`）。
+   *
+   * ⚠️ 缺省时续期体是 `{refresh_token, machine_id}`（Qoder 两站）。声明了它，
+   * 续期体变成上游要的 `{refresh_token, target, client_id, redirect_uri}`；
+   * 少任何一个字段上游都回 `400 INVALID_REFRESH_REQUEST`（用户实测「续期失败」）。
+   */
+  deviceRefreshTarget?: string
   /** 是否有签到/活动端点。缺省 true；千问办公为 false（上游没有）。 */
   checkinEnabled?: boolean
   /**
@@ -748,6 +756,7 @@ export const QWENWORK: QoderProduct = {
   userInfoPath: '/api/v1/adapter/user/account-context?include=user,plan,quota',
   walletsPath: '/api/v1/adapter/user/wallets',
   checkinEnabled: false,
+  deviceRefreshTarget: 'c',
   modelScene: 'qwork',
   redirectUri: 'qwenwork-cn://',
   fallbackModels: QWENWORK_FALLBACK_MODELS,
