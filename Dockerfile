@@ -52,6 +52,9 @@ COPY --chown=node:node packages/standalone/*.mjs ./packages/standalone/
 COPY --chown=node:node packages/standalone/channels ./packages/standalone/channels
 COPY --chown=node:node packages/standalone/web ./packages/standalone/web
 COPY --chown=node:node vendor/channel-pack/qoder-auth-wasm.wasm ./vendor/channel-pack/
+# WorkBuddy 任务引擎（vendored magpie-workbuddy-tasks，MIT）：任务腿的真实上游契约
+# 全在这份代码里，Docker 版必须带上，否则 Buddy 任务页只能跑我们自己的简化实现。
+COPY --chown=node:node vendor/workbuddy-tasks ./vendor/workbuddy-tasks
 # 许可与第三方声明随镜像分发（2026-11-07，t4-C17）
 COPY --chown=node:node LICENSE ./LICENSE
 COPY --chown=node:node vendor/channel-pack/LICENSE ./vendor/channel-pack/LICENSE

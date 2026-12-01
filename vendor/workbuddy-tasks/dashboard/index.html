@@ -1,0 +1,509 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <!-- 静态文件版本：必须与 package.json 的 version 一致（后端测试比对四处：
+       package.json / index.mjs 的 VERSION / page 页脚 / 这个 meta）。app.js 读它做版本一致性检查。 -->
+  <meta name="wb-version" content="0.4.6">
+  <title>WorkBuddy 任务 · 看板</title>
+  <link rel="icon" href="logo-mark.png" type="image/png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主内容</a>
+
+  <header class="appbar">
+    <div class="appbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <img src="logo-mark.png" alt="" width="32" height="32">
+        </span>
+        <span class="brand-copy">
+          <span class="brand-name">WorkBuddy 任务</span>
+          <span class="brand-sub" id="brandSub">本地看板</span>
+        </span>
+      </div>
+
+      <div class="status-group" role="group" aria-label="连接状态">
+        <span class="pill pill-quiet" id="daemonPill" role="status" aria-live="polite">检查中…</span>
+        <span class="pill pill-quiet" id="feedPill">未连接</span>
+        <!-- 版本不一致提示（0.3.3）：插件文件更新了、守护进程还在跑旧代码时挂在这里
+             （「实时 · SSE」右边）。可见文案取短句，完整解释放 title。 -->
+        <span class="pill pill-warn" id="verPill" hidden></span>
+      </div>
+
+      <div class="appbar-actions">
+        <a
+          class="icon-btn"
+          id="githubBtn"
+          href="https://github.com/jichie/magpie-workbuddy-tasks"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="打开 GitHub 项目主页"
+          title="GitHub 项目主页"
+        >
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+            <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
+          </svg>
+          <span class="sr-only">GitHub 项目主页</span>
+        </a>
+        <button type="button" class="icon-btn" id="themeBtn" aria-label="切换主题" title="切换主题">
+          <span class="theme-glyph" id="themeGlyph" aria-hidden="true">◐</span>
+          <span class="sr-only" id="themeLabel">主题：跟随系统</span>
+        </button>
+        <button type="button" class="ghost-btn" id="daemonStartBtn">启动命令</button>
+        <button type="button" class="ghost-btn ghost-danger" id="daemonStopBtn">停止守护进程</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 今日概览 Bento KPI 卡片区（原「看板地址」整块已按需求移除） -->
+  <section class="statbar" aria-label="今日收益概览">
+    <div class="statbar-inner">
+      <dl class="stats" aria-label="今日收益">
+        <div class="stat stat-credits">
+          <dt>
+            <span class="stat-dot stat-dot-accent" aria-hidden="true"></span>
+            <span>今日积分</span>
+          </dt>
+          <dd id="statCredits">—</dd>
+          <span class="stat-cap">本日累计获取积分</span>
+        </div>
+        <div class="stat stat-energy">
+          <dt>
+            <span class="stat-dot stat-dot-ok" aria-hidden="true"></span>
+            <span>今日能量</span>
+          </dt>
+          <dd id="statEnergy">—</dd>
+          <span class="stat-cap">本日累计成长能量</span>
+        </div>
+        <div class="stat stat-runs">
+          <dt>
+            <span class="stat-dot stat-dot-neutral" aria-hidden="true"></span>
+            <span>运行轮次</span>
+          </dt>
+          <dd id="statRuns">—</dd>
+          <span class="stat-cap">本地自动化执行轮次</span>
+        </div>
+      </dl>
+      <p class="statbar-note">数据只来自本机守护进程 · 按本地时间统计</p>
+    </div>
+  </section>
+
+  <main id="main" class="page">
+
+    <!-- 账号：导入 / 导出收进本卡片的抽屉（不再单独占一张大卡） -->
+    <section class="panel panel-accounts" aria-labelledby="accountsTitle">
+      <div class="panel-head">
+        <div class="panel-title">
+          <h2 id="accountsTitle">账号与任务工作台</h2>
+          <span class="count" id="acctCount">—</span>
+        </div>
+        <div class="panel-actions">
+          <button type="button" class="ghost-btn" id="rescanBtn">重新扫描</button>
+          <button type="button" class="ghost-btn" id="ioToggleBtn" aria-expanded="false" aria-controls="ioPanel">
+            <span>导入 / 导出</span>
+            <span class="chev" aria-hidden="true"></span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 账号导入 / 导出（契约 §9：hub 移植口径）
+           导出：GET /api/accounts/export?secrets=1|0&uid=&download=1 —— 不带 realm 时只出国内版。
+           导入：POST /api/accounts/import 两段式 —— 预览只读不写盘；confirm:true 写
+           plugin-auth.json（写前自动备份）。入口由账号卡片右上角按钮控制。 -->
+      <div class="io-panel" id="ioPanel" hidden>
+        <div class="io-head">
+          <div class="tabs" role="tablist" aria-label="账号导入导出">
+            <button type="button" class="tab is-active" id="ioTabExport" role="tab" aria-selected="true"
+              aria-controls="ioExportPane">导出</button>
+            <button type="button" class="tab" id="ioTabImport" role="tab" aria-selected="false"
+              aria-controls="ioImportPane" tabindex="-1">导入</button>
+          </div>
+          <span class="io-sub">机器之间迁移 WorkBuddy 账号 JSON · 仅国内版</span>
+        </div>
+
+        <div class="tab-pane" id="ioExportPane" role="tabpanel" aria-labelledby="ioTabExport" tabindex="0">
+          <div class="field-row">
+            <span class="field-label">导出范围</span>
+            <label class="radio"><input type="radio" name="expScope" value="all" checked> 全部（国内版）</label>
+            <label class="radio"><input type="radio" name="expScope" value="selected"> 仅勾选的账号</label>
+          </div>
+          <div class="field-row">
+            <label class="switch-inline" title="含凭据导出等于把账号钥匙写进文件；脱敏导出只删 accessToken / refreshToken 两个键">
+              <input type="checkbox" id="expSecrets" checked>
+              <span class="switch-track" aria-hidden="true"></span>
+              <span>含凭据（accessToken / refreshToken）</span>
+            </label>
+          </div>
+          <p class="callout callout-warn" id="expSecretsWarn">导出文件内含 accessToken / refreshToken，等同账号钥匙：妥善保管，别外发、别截图分享。</p>
+          <p class="hint" id="expSanitizedNote" hidden>脱敏清单不能用于登录，只能用来看。</p>
+          <div class="io-actions">
+            <button type="button" class="btn" id="expBtn">导出并下载</button>
+            <span class="hint" id="expCredHint">含凭据导出会下载含 token 的文件；脱敏导出删掉 accessToken / refreshToken 两个键。</span>
+          </div>
+          <p class="status-line" id="expStatus" role="status" aria-live="polite"></p>
+        </div>
+
+        <div class="tab-pane" id="ioImportPane" role="tabpanel" aria-labelledby="ioTabImport" tabindex="0" hidden>
+          <div class="io-file-row">
+            <label class="ghost-btn file-btn" for="impFile">选择本地 .json 文件…</label>
+            <input type="file" id="impFile" accept=".json,application/json" hidden>
+            <span class="hint" id="impFileNote"></span>
+          </div>
+          <textarea id="impText" class="input input-mono io-textarea" spellcheck="false" autocomplete="off"
+            aria-label="导入的账号 JSON" placeholder="把账号 JSON 粘贴到这里，或先选择本地 .json 文件（读取后填进这里）"></textarea>
+          <div class="io-actions">
+            <button type="button" class="ghost-btn" id="impPreviewBtn">预览（不写入）</button>
+            <button type="button" class="btn" id="impConfirmBtn" hidden>确认写入 magpie</button>
+            <span class="hint" id="impWriteHint">预览不写盘；确认写入前会自动逐字节备份 plugin-auth.json。</span>
+          </div>
+          <p class="status-line" id="impStatus" role="status" aria-live="polite"></p>
+          <div id="impResult"></div>
+          <details class="rules">
+            <summary>导入规则</summary>
+            <div class="rules-body">
+              <p>
+                接受四种形态：本插件的导出信封（<code>format: workbuddy-accounts</code>）、裸账号数组、单个账号对象、
+                桌面端凭据 <code>{"auth":{…},"account":{…}}</code>。规则由后端执行，这里只转述：
+                <strong>只同步国内版</strong>（intl 账号一律拒绝）；<strong>智能合并</strong> —— uid 已存在且现有 token
+                未过期则跳过，现有已过期且导入的更新则覆盖 access/refresh/expires，导入项没有 refreshToken 而现有有则跳过。
+                <strong>导入不会删除任何现有账号，也不会动其他供应商的条目。</strong>
+              </p>
+            </div>
+          </details>
+        </div>
+      </div>
+
+      <div id="accountsBanners" class="banners"></div>
+
+      <div class="acct-table">
+        <!-- 表头与账号行共用 --acct-cols 轨道 -->
+        <div class="acct-head" id="acctHead" hidden>
+          <span class="acct-cell acct-pick">
+            <label class="check" title="全选可参与账号">
+              <input type="checkbox" id="selectAll" aria-label="全选可参与账号">
+            </label>
+          </span>
+          <span class="acct-cell head-label">账号</span>
+          <!-- 凭据列：表头与内容（已登录 / 剩 N 天）共用同一条中线（左锚定，不右移） -->
+          <span class="acct-cell head-label cred">凭据</span>
+          <span class="acct-cell head-label">任务</span>
+          <span class="acct-cell head-label">积分</span>
+          <span class="acct-cell head-label center">参与</span>
+          <span class="acct-cell head-label right">操作</span>
+        </div>
+        <div id="accountsList" class="accounts-list"></div>
+      </div>
+      <p class="acct-intl" id="intlNote" hidden></p>
+      <!-- 企业版说明行：与 #intlNote 同款样式与位置。后端把企业版账号（acct.enterpriseId
+           非空）从 accounts[] 过滤掉，并在 /api/state 顶层给 enterpriseSkipped:{count,note}。
+           有 count>0 才显示；绝不列出任何企业版账号的 uid / 昵称 / 域名。 -->
+      <p class="acct-intl" id="enterpriseNote" hidden></p>
+
+      <!-- 悬浮毛玻璃批量操作坞 -->
+      <div class="batchbar">
+        <div class="batch-main">
+          <div class="batch-controls">
+            <!-- 任务腿勾选是唯一选择源：初始勾选由 app.js 按 settings.legs 回写，HTML 里不写死 checked。 -->
+            <fieldset class="segments" id="legsBox">
+              <legend class="sr-only">任务腿</legend>
+              <label class="segment" title="积分任务 = 成长任务 + 小程序链式任务 + 活动任务（一次跑完这三类；小程序任务次日解锁、活动任务独立记账）"><input type="checkbox" class="leg-check" value="points"><span>积分任务</span></label>
+              <label class="segment" title="连登管家：补签昨日 → 领新手礼包/活动补偿 → 兑换可用连登档位 → 抽奖（幂等、纯收益，已领的静默跳过）"><input type="checkbox" class="leg-check" value="streak"><span>连登管家</span></label>
+              <label class="segment" title="Buddy 盲盒：消耗成长能量开盲盒（不是领奖）；无能量时后端会跳过"><input type="checkbox" class="leg-check" value="buddy"><span>Buddy 盲盒</span></label>
+              <label class="segment"><input type="checkbox" class="leg-check" value="travel"><span>猫猫旅行</span></label>
+              <label class="segment"><input type="checkbox" class="leg-check" value="night"><span>夜猫子</span></label>
+            </fieldset>
+
+            <label class="switch-inline" id="claimWrap"
+              title="自动领奖：流水线完成后立即领奖；手动领奖：只做不领，任务停在「待领奖」，之后可用「只领奖」补领">
+              <input type="checkbox" id="claimToggle" checked>
+              <span class="switch-track" aria-hidden="true"></span>
+              <span>自动领奖</span>
+            </label>
+          </div>
+
+          <div class="batch-buttons">
+            <button type="button" class="ghost-btn" id="btnAccept">批量接任务</button>
+            <button type="button" class="ghost-btn" id="btnClaim">只领奖</button>
+            <!-- 签到回执（契约 §10.4）：claimed=已签到 / done=今天已签 / pending=处理中可重试（不算成功）/
+                 failed=失败。按钮/结果都走同一套文案，不把「处理中」显示成已签。 -->
+            <button type="button" class="ghost-btn" id="btnCheckin"
+              title="手动每日签到（POST /api/checkin）。回执分四种：已签到 / 今日已签 / 处理中，可重试（上游未处理完，不算已签、当天可重试）/ 失败。">每日签到</button>
+            <button type="button" class="ghost-btn" id="btnStreak"
+              title="连登管家（POST /api/streak/run）：补签昨日 → 领新手礼包/活动补偿 → 兑换可用档位 → 抽奖；作用于勾选账号（未勾选 = 全部可参与账号）。">连登管家</button>
+            <button type="button" class="btn" id="btnRun">批量做任务</button>
+          </div>
+        </div>
+
+        <div class="batch-hints">
+          <span class="sel-count" id="selCount">已选 0 个账号</span>
+          <!-- 任务级勾选的全局汇总：有勾选时显示「已选 N 项任务 · 本轮所有目标账号只做这些」 -->
+          <span class="task-sel-summary" id="taskSelSummary" hidden></span>
+          <!-- 批量接取只提交后端判定 canAccept 的任务；不可自动接取的项数在这里说明，
+               而不是静默少接（数字来自 snapshot.tasks[].canAccept，见 app.js acceptPlan）。 -->
+          <span class="accept-note" id="acceptNote" hidden></span>
+          <!-- 冻结账号总览（0.3.3，契约 §10.5）：有冻结账号时显示「N 个账号已冻结」+ 批量恢复。
+               冻结账号不进排程 / 批量缺省目标，显式点到会如实失败 —— 所以必须显式说出来。 -->
+          <span class="frozen-note" id="frozenNote" hidden></span>
+        </div>
+        <p class="batch-status" id="batchStatus" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <div class="workbench">
+      <!-- 实时进度 -->
+      <section class="panel" aria-labelledby="jobTitle">
+        <div class="panel-head">
+          <div class="panel-title">
+            <h2 id="jobTitle">实时进度</h2>
+          </div>
+          <div class="panel-actions" id="jobActions"></div>
+        </div>
+        <div id="jobBody"></div>
+      </section>
+
+      <!-- 排程 -->
+      <section class="panel" aria-labelledby="schedTitle">
+        <div class="panel-head">
+          <div class="panel-title">
+            <h2 id="schedTitle">排程</h2>
+          </div>
+          <span class="panel-meta mono" id="lastCycle"></span>
+        </div>
+
+        <div class="sched">
+          <label class="switch-row">
+            <input type="checkbox" id="schedEnabled">
+            <span class="switch-track" aria-hidden="true"></span>
+            <span class="switch-text">
+              <strong>启用小时窗口排程</strong>
+              <small>到点自动跑一轮；同窗口每天仅一次，运行中让路</small>
+            </span>
+          </label>
+
+          <div class="hours" role="group" aria-label="排程小时窗口">
+            <div class="hour-row">
+              <span class="field-label">成长任务</span>
+              <input class="input input-mono" id="hoursGrowth" inputmode="numeric" placeholder="留空" aria-label="成长任务小时窗口">
+              <span class="hint">北京时间小时；留空 = 不排程；含任务接取与事件上报，按需配置</span>
+            </div>
+            <div class="hour-row">
+              <span class="field-label">小程序链式任务</span>
+              <input class="input input-mono" id="hoursMp" inputmode="numeric" placeholder="留空" aria-label="小程序链式任务小时窗口">
+              <span class="hint">北京时间小时；留空 = 不排程；只跑 Sequential_Tasks 系列小程序任务</span>
+            </div>
+            <div class="hour-row">
+              <span class="field-label">连登管家</span>
+              <input class="input input-mono" id="hoursStreak" inputmode="numeric" placeholder="留空" aria-label="连登管家小时窗口">
+              <span class="hint">北京时间小时；留空 = 不排程；幂等（补签 / 领礼包 / 兑换档位 / 抽奖），重复跑不会重复领</span>
+            </div>
+            <div class="hour-row">
+              <span class="field-label">Buddy 盲盒</span>
+              <input class="input input-mono" id="hoursBuddy" inputmode="numeric" placeholder="留空" aria-label="Buddy 盲盒小时窗口">
+              <span class="hint">北京时间小时；留空 = 不排程；会消耗成长能量</span>
+            </div>
+            <div class="hour-row">
+              <span class="field-label">猫猫旅行</span>
+              <input class="input input-mono" id="hoursTravel" inputmode="numeric" placeholder="留空" aria-label="猫猫旅行小时窗口">
+              <span class="hint">北京时间小时；留空 = 不排程</span>
+            </div>
+            <!-- 保存按钮放在 hours 网格里：钉死在右列并靠右对齐，紧贴它要保存的输入框 -->
+            <div class="hour-row hour-actions">
+              <button type="button" class="ghost-btn" id="saveHoursBtn">保存窗口</button>
+            </div>
+          </div>
+          <p class="hint hours-note">北京时间（UTC+8）小时；留空 = 不排程。小程序任务按天解锁，活动任务与成长任务解耦（独立跑、独立记账），连登管家幂等（不会重复领），Buddy 盲盒消耗成长能量，夜猫子仅 23:00–08:00 计数。</p>
+
+          <div class="sched-cols">
+            <div class="sched-block">
+              <p class="section-label">下一次运行</p>
+              <div class="next-runs" id="nextRuns"></div>
+            </div>
+            <div class="sched-block">
+              <p class="section-label">风控冷却</p>
+              <div class="holds" id="holdsBox"></div>
+            </div>
+          </div>
+
+          <details class="adv">
+            <summary>
+              <span>运行设置</span>
+              <small>领奖模式 · 上游调用间隔 · 上游主机</small>
+            </summary>
+            <div class="adv-body">
+              <div class="adv-row">
+                <label class="check"><input type="checkbox" id="defClaim"> 完成后自动领奖（手动运行的默认模式）</label>
+              </div>
+              <div class="adv-row">
+                <label class="check" title="开启上方排程后，到达后随机延迟 1–5 分钟自动领奖并续派至今日上限；「猫猫旅行」只填 1 个启动时间（如 9）即可次日循环"><input type="checkbox" id="travelRelay"> 猫猫旅行自动接力（需开排程，到达后随机延迟 1–5 分钟续派；只填 1 个启动时间即可）</label>
+              </div>
+              <div class="adv-row">
+                <span class="field-label">上游调用间隔</span>
+                <input class="input input-mono gap-input" id="gapMs" type="number" min="1000" max="10000" step="100"
+                  aria-label="上游调用间隔毫秒">
+                <span class="hint">ms，1000–10000；风控红线，不可低于 1 秒</span>
+              </div>
+              <div class="adv-row">
+                <button type="button" class="ghost-btn" id="saveDefaultsBtn">保存设置</button>
+              </div>
+              <p class="hint">任务腿 = 本次运行（在顶部勾选）；点「保存设置」把当前勾选与设置存为默认（工具 / 排程 / 未指定腿时使用）。</p>
+              <div>
+                <p class="section-label">上游主机（生效值，只读）</p>
+                <div class="hosts" id="hostsBox"></div>
+                <p class="hint">留空 = 引擎默认；如需覆盖，向 <code>POST /api/settings</code> 提交 <code>host</code> 字段。</p>
+              </div>
+            </div>
+          </details>
+        </div>
+      </section>
+    </div>
+
+    <!-- 历史 -->
+    <section class="panel" aria-labelledby="histTitle">
+      <div class="panel-head">
+        <div class="panel-title">
+          <h2 id="histTitle">历史记录</h2>
+        </div>
+        <div class="panel-actions">
+          <label class="select-inline">拉取
+            <select class="input" id="histLimit" aria-label="拉取条数">
+              <option value="50">50</option>
+              <option value="200" selected>200</option>
+              <option value="1000">1000</option>
+              <option value="2000">2000</option>
+            </select> 条
+          </label>
+          <button type="button" class="ghost-btn" id="histRefreshBtn">刷新</button>
+        </div>
+      </div>
+      <div class="tbl-wrap" id="histBody"></div>
+      <div class="pager" id="histPager"></div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>WorkBuddy 任务看板 · 数据只来自本机守护进程 · access/refresh token 不在页面显示（含凭据导出只落下载文件）</p>
+    <p>本看板无鉴权，靠网络边界保护：守护进程默认只绑 127.0.0.1；局域网可达期间同网段任何人都能触发批量任务或导出含凭据的文件，不用时请关闭端口转发。</p>
+  </footer>
+
+  <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+
+  <!-- 积分明细对话框：数据只来自 GET /api/credits（账号行「明细」打开时先渲染
+       /api/state 里的 credits 缓存，再自动 refresh=1 刷新一次）。 -->
+  <dialog id="creditsDialog" class="credits-dialog" aria-labelledby="creditsTitle">
+    <div class="credits-body">
+      <header class="credits-head">
+        <div class="credits-head-main">
+          <h2 class="dialog-title" id="creditsTitle">积分明细</h2>
+          <div class="credits-badges" id="creditsBadges"></div>
+        </div>
+        <button type="button" class="icon-btn credits-close" id="creditsCloseBtn" aria-label="关闭积分明细" title="关闭">×</button>
+      </header>
+
+      <div class="credits-scroll">
+        <p class="credits-status" id="creditsStatus" role="status" aria-live="polite" hidden></p>
+
+        <div class="credits-metrics" id="creditsMetrics" hidden></div>
+
+        <div class="credits-usage" id="creditsUsage" hidden></div>
+
+        <!-- 用量明细（GET /api/usage）：独立于权益包明细的只读区块。 -->
+        <section class="credits-usage-detail" id="creditsUsageDetail" aria-labelledby="creditsUsageDetailTitle">
+          <div class="usage-detail-head">
+            <h3 class="usage-detail-title" id="creditsUsageDetailTitle">用量明细</h3>
+            <div class="usage-detail-tools">
+              <div class="usage-days-tabs" role="group" aria-label="用量统计窗口">
+                <button type="button" class="credits-filter is-active" data-usage-days="7" aria-pressed="true">近 7 天</button>
+                <button type="button" class="credits-filter" data-usage-days="30" aria-pressed="false">近 30 天</button>
+                <button type="button" class="credits-filter" data-usage-days="90" aria-pressed="false">近 90 天</button>
+              </div>
+              <button type="button" class="ghost-btn" id="usageRefreshBtn">查询用量</button>
+            </div>
+          </div>
+          <p class="usage-detail-note" id="usageDetailNote" hidden></p>
+          <p class="credits-status usage-detail-status" id="usageDetailStatus" role="status" aria-live="polite" hidden></p>
+          <div class="usage-detail-body" id="usageDetailBody" hidden></div>
+        </section>
+
+        <div class="credits-filters" id="creditsFilters" hidden>
+          <div class="credits-filter-row">
+            <div class="credits-filter-tabs" role="group" aria-label="套餐筛选">
+              <button type="button" class="credits-filter is-active" data-credits-filter="all" aria-pressed="true">全部</button>
+              <button type="button" class="credits-filter" data-credits-filter="remain" aria-pressed="false">有剩余</button>
+              <button type="button" class="credits-filter" data-credits-filter="soon" aria-pressed="false">即将到期</button>
+              <button type="button" class="credits-filter" data-credits-filter="dead" aria-pressed="false">已用完/过期</button>
+            </div>
+            <div class="credits-filter-tools">
+              <input class="input credits-search" id="creditsSearch" type="search"
+                placeholder="搜索包名 / 代码 / 来源 / resourceId" aria-label="搜索套餐包" autocomplete="off">
+              <select class="input credits-sort" id="creditsSort" aria-label="套餐排序">
+                <option value="expiry">最快到期优先</option>
+                <option value="remain">剩余额度最大</option>
+                <option value="used">已用额度最多</option>
+                <option value="size">总容量最大</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="credits-table-wrap" id="creditsTableWrap" hidden>
+          <table class="tbl credits-tbl" id="creditsTable">
+            <thead>
+              <tr>
+                <th>套餐包 / 来源与属性</th>
+                <th>到期倒计时 / 有效期</th>
+                <th class="num">总额度</th>
+                <th class="num">已用</th>
+                <th class="num">剩余可用</th>
+                <th>利用率</th>
+              </tr>
+            </thead>
+            <tbody id="creditsPkgRows"></tbody>
+          </table>
+          <p class="credits-empty" id="creditsEmpty" hidden>无符合条件的套餐权益包</p>
+        </div>
+      </div>
+
+      <footer class="credits-foot">
+        <div class="dialog-actions">
+          <button type="button" class="ghost-btn" id="creditsRefreshBtn">刷新明细</button>
+          <button type="button" class="btn" id="creditsDoneBtn">关闭</button>
+        </div>
+      </footer>
+    </div>
+  </dialog>
+
+  <!-- 启动命令对话框 -->
+  <dialog id="cmdDialog" aria-labelledby="cmdDlgTitle">
+    <form method="dialog" class="dialog-body">
+      <h2 class="dialog-title" id="cmdDlgTitle">启动守护进程</h2>
+      <p class="dialog-text">
+        浏览器无法拉起本机进程。magpie 开启本插件时会自动拉起守护进程；如需手动启动，
+        在插件目录的终端里执行：
+      </p>
+      <pre class="cmd-pre" id="cmdText">node daemon.mjs
+# 或 bun daemon.mjs
+# 可选：--port 4390 --addr 127.0.0.1 --cfg &lt;magpie 配置目录&gt; --state &lt;状态目录&gt;</pre>
+      <p class="dialog-text">
+        启动后打开 <code>http://127.0.0.1:4390/</code>（端口被占用会自动顺延）；
+        实际端口与绑定地址写在 <code>&lt;状态目录&gt;/daemon.json</code>。看板无鉴权，
+        默认只绑回环地址。
+      </p>
+      <div class="dialog-actions">
+        <button type="button" class="ghost-btn" id="cmdCopyBtn">复制命令</button>
+        <button type="submit" class="btn" value="cancel">关闭</button>
+      </div>
+    </form>
+  </dialog>
+
+  <noscript>
+    <div class="page">
+      <div class="banner banner-warn"><strong>需要 JavaScript</strong><p>看板是纯前端页面（无构建、无框架），请在浏览器中启用 JavaScript 后刷新。</p></div>
+    </div>
+  </noscript>
+</body>
+</html>

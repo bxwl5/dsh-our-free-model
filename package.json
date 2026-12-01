@@ -42,7 +42,8 @@
     "locale",
     "icon.svg",
     "cordis.patch.yml",
-    "LICENSE"
+    "LICENSE",
+    "vendor/workbuddy-tasks"
   ],
   "keywords": [
     "dsh",
