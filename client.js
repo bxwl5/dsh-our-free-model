@@ -1529,7 +1529,10 @@ window.__ModuleLoader__.load({
  * ⚠️ 本段在 JS 模板字符串里：注释中**不能出现反引号**，否则字符串提前结束
  *（上一版就是这么炸的）。
  */
-.ofm_chanacts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5px;align-items:center}
+.ofm_chanrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+/* 信息在左、操作按钮在右：两者同一行（用户 2026-12-01 要求）。 */
+.ofm_chanrow .ofm_chanmeta{flex:1 1 auto;min-width:0}
+.ofm_chanacts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5px;align-items:center;margin-left:auto;flex:0 0 auto}
 /**
  * 渠道卡片操作按钮（用户 2026-10-27：太丑、样式不统一、太大把「账号/模型」挤走）。
  *
@@ -3904,6 +3907,7 @@ window.__ModuleLoader__.load({
             h('span', { className: `ofm_dot ${connected ? 'ok' : status?.closed === true ? 'err' : ''}` }),
             stateText)),
         h('p', { className: 'ofm_note' }, channel.note),
+        h('div', { className: 'ofm_chanrow' },
         h('div', { className: 'ofm_chanmeta' },
           h('span', null, `${t('chan.meta.accounts')} `, h('b', null, `${enabledCount}/${accountsCount}`)),
           h('span', null, `${t('chan.meta.models')} `, h('b', null, modelsTotal === 0 ? '—' : `${modelsTotal - modelsOff}/${modelsTotal}`)),
@@ -3959,6 +3963,7 @@ window.__ModuleLoader__.load({
               h('svg', { viewBox: '0 0 12 12', 'aria-hidden': 'true' }, h('path', { d: 'M3 1.5l6 4.5-6 4.5z' })),
               t('chan.fold.models'), models === undefined ? null : ` (${models.length})`)),
           ),
+        ),
         /*
          * 粘贴输入区**移出** `ofm_chanacts`。
          *
