@@ -29,8 +29,8 @@
     },
     {
       "path": "client.js",
-      "size": 484244,
-      "sha256": "ad5ec17fe6664918e73c77e05483ced5ae87ce2cc34e32f8a98cea41d7cbc154"
+      "size": 483410,
+      "sha256": "1b7920f7cca0bd893813f5f535f31035664f97c356df571d40f01e5ab739edd6"
     },
     {
       "path": "cordis.patch.yml",
