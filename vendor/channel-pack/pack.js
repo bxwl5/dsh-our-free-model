@@ -41815,7 +41815,13 @@ var QoderAdapter = class extends LlmAdapter3 {
           method: "GET",
           headers: { Accept: "application/json", ...this.product.clientHeaders?.(), ...headers }
         });
-        if (!response.ok) return;
+        if (!response.ok) {
+          const detail = await response.text().catch(() => "");
+          console.warn(
+            `[channel-pack] \u76EE\u5F55\u62C9\u53D6\u5931\u8D25 provider=${this.product.id} status=${response.status}${detail === "" ? "" : ` body=${detail.slice(0, 200)}`}`
+          );
+          return;
+        }
         const payload = await response.json().catch(() => void 0);
         const rows = parseQoderCatalog(payload, this.product.fallbackModels, this.product.modelScene);
         if (rows.length > 0) {

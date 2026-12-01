@@ -790,7 +790,17 @@ export class QoderAdapter extends LlmAdapter {
           method: 'GET',
           headers: { Accept: 'application/json', ...this.product.clientHeaders?.(), ...headers },
         })
-        if (!response.ok) return
+        if (!response.ok) {
+          // 目录拉取失败**必须留痕**：这里此前是裸 `return`，于是「模型只有兜底那几条」
+          // 在上游侧到底是什么错（403 非客户端 / 503 无目录 / 401 凭据）完全不可观测，
+          // 只能反复猜。日志一行、只在失败时出现，对用户无噪音。
+          const detail = await response.text().catch(() => '')
+          console.warn(
+            `[channel-pack] 目录拉取失败 provider=${this.product.id} status=${response.status}`
+            + `${detail === '' ? '' : ` body=${detail.slice(0, 200)}`}`,
+          )
+          return
+        }
         const payload: unknown = await response.json().catch(() => undefined)
         const rows = parseQoderCatalog(payload, this.product.fallbackModels, this.product.modelScene)
         if (rows.length > 0) {
