@@ -151,6 +151,22 @@ try {
     assert.equal(products.QWENWORK.walletsPath, '/api/v1/adapter/user/wallets')
   })
 
+  await check('目录 503 归为「上游暂不可用」：留下非致命说明，且不清空旧目录', () => {
+    const src = fs.readFileSync(new URL('../vendor/channel-pack/src/qoder-adapter.ts', import.meta.url), 'utf8')
+    // ① 503 必须被单独分类（否则界面把上游抖动渲染成「获取失败」）
+    assert.match(src, /response\.status === 503\s*\n\s*\? '上游目录服务暂不可用/, '503 需要独立分类与文案')
+    // ② 失败分支必须**保留**缓存：不能写空、不能删快照
+    assert.equal(/if \(!response\.ok\)[\s\S]{0,600}?writeModelCatalogClosingNew/.test(src), false,
+      '失败分支不允许写目录（那会把旧快照冲掉）')
+    // ③ 首次就撞 503（无缓存）时用产品兜底表，而不是让界面 0 个模型
+    assert.match(src, /fallbackModels\.length > 0\) \{\s*\n\s*this\.remoteModels = \[\.\.\.this\.product\.fallbackModels\]/, '无缓存时应有兜底')
+    // ④ 成功一次要清掉旧说明，免得界面一直挂着「暂不可用」
+    assert.match(src, /this\.catalogNote = ''/, '成功后必须清空说明')
+    // ⑤ RPC 必须把说明透传给前端
+    const rpc = fs.readFileSync(new URL('../vendor/channel-pack/src/channel-pack-rpc.ts', import.meta.url), 'utf8')
+    assert.match(rpc, /catalogNote\?: string/, 'model.refresh 需要透传 note')
+  })
+
   await check('account.create 对 qwenwork 返回设备码 loginUrl（零出网）', async () => {
     const { apply } = await import('../vendor/channel-pack/src/index.ts')
     const home = path.join(scratch, 'host')

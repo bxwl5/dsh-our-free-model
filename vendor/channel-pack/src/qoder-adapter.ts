@@ -720,6 +720,13 @@ export class QoderAdapter extends LlmAdapter {
   private remoteModels: QoderFallbackModel[] | undefined
   /** 上次成功拉取的时刻（配合 TTL 判断是否重拉）。 */
   private remoteModelsAt = 0
+  /**
+   * 最近一次目录拉取的**非致命说明**（供 `model.refresh` 透传给界面）。
+   *
+   * 上游目录服务会间歇性回 503，那不代表账号或解析出错 —— 但如果界面把它渲染成
+   * 红色「获取失败」，用户会以为渠道坏了（而实际上旧目录仍在用）。
+   */
+  catalogNote = ''
   /** 进行中的拉取（并发请求共用同一个 Promise，避免打爆上游）。 */
   private loadingRemote: Promise<void> | undefined
 
@@ -838,8 +845,27 @@ export class QoderAdapter extends LlmAdapter {
             `[channel-pack] 目录拉取失败 provider=${this.product.id} status=${response.status}`
             + `${detail === '' ? '' : ` body=${detail.slice(0, 200)}`}`,
           )
+          /**
+           * 503 = 上游**目录服务本身**不可用（千问办公实测会间歇出现
+           * `Model catalog unavailable`）。magpie 对同一状态码就是「用站点内置
+           * 列表兜底」当作常态，我们照做：
+           *
+           * - 有缓存 → 一句话说明「沿用上次结果」，**不清空、不吃掉旧目录**；
+           * - 没缓存（首次安装就撞上）→ 用编译期兜底表，别让界面显示 0 个模型。
+           *
+           * ⚠️ 失败**不写入**任何持久化状态：503 是瞬时的，下一次刷新必须真的再试。
+           */
+          this.catalogNote = response.status === 503
+            ? '上游目录服务暂不可用（503），沿用上次成功的模型列表'
+            : `目录拉取失败（HTTP ${response.status}）`
+          if (restoreModelCatalog(this.product.id, this.remoteModels) === undefined
+            && this.product.fallbackModels.length > 0) {
+            this.remoteModels = [...this.product.fallbackModels]
+          }
           return
         }
+        // 成功一次就清掉上次的说明：否则界面会一直挂着过期的「暂不可用」。
+        this.catalogNote = ''
         const payload: unknown = await response.json().catch(() => undefined)
         const rows = parseQoderCatalog(payload, this.product.fallbackModels, this.product.modelScene)
         if (rows.length === 0) {

@@ -41733,6 +41733,13 @@ var QoderAdapter = class extends LlmAdapter3 {
   remoteModels;
   /** 上次成功拉取的时刻（配合 TTL 判断是否重拉）。 */
   remoteModelsAt = 0;
+  /**
+   * 最近一次目录拉取的**非致命说明**（供 `model.refresh` 透传给界面）。
+   *
+   * 上游目录服务会间歇性回 503，那不代表账号或解析出错 —— 但如果界面把它渲染成
+   * 红色「获取失败」，用户会以为渠道坏了（而实际上旧目录仍在用）。
+   */
+  catalogNote = "";
   /** 进行中的拉取（并发请求共用同一个 Promise，避免打爆上游）。 */
   loadingRemote;
   /**
@@ -41833,8 +41840,13 @@ var QoderAdapter = class extends LlmAdapter3 {
           console.warn(
             `[channel-pack] \u76EE\u5F55\u62C9\u53D6\u5931\u8D25 provider=${this.product.id} status=${response.status}${detail === "" ? "" : ` body=${detail.slice(0, 200)}`}`
           );
+          this.catalogNote = response.status === 503 ? "\u4E0A\u6E38\u76EE\u5F55\u670D\u52A1\u6682\u4E0D\u53EF\u7528\uFF08503\uFF09\uFF0C\u6CBF\u7528\u4E0A\u6B21\u6210\u529F\u7684\u6A21\u578B\u5217\u8868" : `\u76EE\u5F55\u62C9\u53D6\u5931\u8D25\uFF08HTTP ${response.status}\uFF09`;
+          if (restoreModelCatalog(this.product.id, this.remoteModels) === void 0 && this.product.fallbackModels.length > 0) {
+            this.remoteModels = [...this.product.fallbackModels];
+          }
           return;
         }
+        this.catalogNote = "";
         const payload = await response.json().catch(() => void 0);
         const rows = parseQoderCatalog(payload, this.product.fallbackModels, this.product.modelScene);
         if (rows.length === 0) {
@@ -66264,25 +66276,7 @@ function registerChannelPackEndpoints(ctx, pool, codearts, buddy, workbuddy, qod
             createdAt: Date.now()
           });
           started.result.then(async (saved) => {
-            const userId = saved.credential.user_id;
             const label = saved.credential.account_label ?? id;
-            if (typeof userId === "string" && userId.length > 0) {
-              const existingId = await pool.findAccountIdByIdentityField(
-                ZCODE.id,
-                "user_id",
-                userId
-              );
-              if (existingId.length > 0 && existingId !== id) {
-                ctx.logger.warn(
-                  `[channel-pack] zcode \u8BE5\u8D26\u53F7\uFF08user_id=${userId}\uFF09\u5DF2\u5B58\u5728\u4E8E ${existingId}\uFF0C\u65B0\u6761\u76EE ${id} \u5DF2\u81EA\u52A8\u505C\u7528\uFF08\u4E0D\u53C2\u4E0E\u9009\u53F7\uFF09`
-                );
-                await pool.updateAccount(id, {
-                  nickname: `ZCode ${label}\uFF08\u91CD\u590D\uFF0C\u5DF2\u505C\u7528\uFF09`,
-                  enabled: false
-                });
-                return;
-              }
-            }
             await pool.updateAccount(id, { nickname: `ZCode ${label}` });
           }).catch((error) => {
             ctx.logger.warn(`[channel-pack] background ${ZCODE.id} login failed for ${id}: ${String(error)}`);
@@ -67537,7 +67531,8 @@ function registerChannelPackEndpoints(ctx, pool, codearts, buddy, workbuddy, qod
         ctx.logger.info(
           `[channel-pack] \u91CD\u65B0\u83B7\u53D6\u6A21\u578B\u76EE\u5F55\uFF1A${req.provider} ${refreshed ? "\u6210\u529F" : "\u672A\u83B7\u5F97\u65B0\u6570\u636E\uFF08\u4FDD\u7559\u539F\u5217\u8868\uFF09"}`
         );
-        return { ok: true, value: { provider: req.provider, refreshed } };
+        const note = source.catalogNote ?? "";
+        return { ok: true, value: { provider: req.provider, refreshed, ...note === "" ? {} : { note } } };
       }
       // 打开/关闭某个模型。写入后**不重建适配器**：适配器的 listModels 每次
       // 都直接读账号池的黑名单，因此下一次调用即返回新目录。

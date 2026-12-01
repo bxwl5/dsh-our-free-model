@@ -1517,7 +1517,17 @@ window.__ModuleLoader__.load({
 .ofm_chanstate{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--dsw-alias-label-secondary);padding:3px 10px;border-radius:999px;border:1px solid color-mix(in srgb,var(--dsw-alias-border-l1) 90%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 70%,transparent);white-space:nowrap}
 .ofm_chanmeta{display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--dsw-alias-label-tertiary)}
 .ofm_chanmeta b{color:var(--dsw-alias-label-secondary);font-weight:650;font-variant-numeric:tabular-nums}
-.ofm_chanacts{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+/* 
+ * 操作区（添加账号 / 续期 / 刷新余额 / 签到 …）与上方「账号 / 模型」信息必须**对齐**。
+ * 原来这里是 flex + wrap：各渠道按钮个数不同（zcode 多一个站别切换、无签到的渠道少
+ * 一个按钮），按钮宽度又按文字自适应，于是卡片之间列宽各不相同 —— 用户看到的是
+ * 「部分渠道这四个按钮跟账号/模型不在同一列」。
+ *
+ * 改成「右对齐的等宽网格」：每个按钮占相同列宽（min-width），整排贴右，
+ * 跨渠道、跨卡片都能对齐。
+ */
+.ofm_chanacts{display:grid;grid-auto-flow:column;grid-auto-columns:max-content;gap:6px;align-items:center;justify-content:end}
+.ofm_chanacts .ofm_actbtn{min-width:74px}
 /*
  * 渠道卡片操作按钮（用户 2026-10-27：太丑、样式不统一、太大把「账号/模型」挤走）。
  *
@@ -3788,9 +3798,14 @@ window.__ModuleLoader__.load({
             const value = await rpc('model.refresh', { provider: channel.id }, RPC_TIMEOUT.write)
             await loadModels()
             notifyChanged()
-            setNotice(value?.refreshed === false
-              ? t('chan.model.refetchNoChange')
-              : t('chan.model.refetchDone'))
+            // 上游目录服务 503 这类**非致命**情况：RPC 会带回 note，界面按说明显示，
+            // 不再渲染成「获取失败」（用户会以为渠道坏了，实际旧目录仍在用）。
+            const note = typeof value?.note === 'string' ? value.note : ''
+            setNotice(note !== ''
+              ? note
+              : value?.refreshed === false
+                ? t('chan.model.refetchNoChange')
+                : t('chan.model.refetchDone'))
           })
         } finally { modelBatchPending.current = false }
       }
