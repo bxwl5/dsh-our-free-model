@@ -344,8 +344,8 @@
     },
     {
       "path": "vendor/channel-pack/pack.js",
-      "size": 3255876,
-      "sha256": "f884239802303092b7499fc9f422b73765f9002ad48db195b8d28f5b342787d9"
+      "size": 3255943,
+      "sha256": "6cfb5cebe61261aa8e63e0baf462f4f42ebf9b21cc1a9986d86af6c0e11d7aea"
     },
     {
       "path": "vendor/channel-pack/qoder-auth-wasm.wasm",
