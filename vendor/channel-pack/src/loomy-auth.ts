@@ -358,30 +358,39 @@ export class LoomyAuth extends Service {
       }
       if (credential === undefined) continue
 
-      // 只探测**已过期**的账号：Loomy 不可续期，未过期的账号无事可做。
-      //
-      // ⚠️ 但「无事可做」不等于「什么都不做」（issue !IKIRTT）：账号池的
-      // `expiresAt` 是 UI 唯一的显示依据，存量账号的池值可能与凭据实际 exp
-      // 不一致（早先各路径都不回写）。若这里直接 `continue`，这条不一致就
-      // **永远无人更正** —— 于是明明有效的账号一直挂着红字「已过期」。
-      if (!isLoomyExpired(credential)) {
-        await syncAccountExpiry({
-          pool,
-          provider: this.product.id,
-          credential,
-          accessors: LOOMY_EXPIRY_ACCESSORS,
-          accountId: entry.id,
-          current: entry,
-          tag: '[loomy]',
-          warn: (message) => this.ctx.logger?.warn?.(message),
-        })
-        continue
-      }
+      /**
+       * 探测**每个**账号（不再按时钟筛）。
+       *
+       * ⚠️ 2026-12-02 与 magpie 对齐后改了判据：Loomy 的 14 天只是登录时
+       * 「向东家申请」的时长，上游**并不强制**（实测过期 11 天的 token 仍然
+       * 200、余额正常），所以「已过期」不是「要探测」的条件，纯时钟判据只会
+       * 让别的账号永远不被体检。探测目的变成两件事：
+       *
+       * 1. 真·失效（业务码 `100002/020002`）尽早出现在日志里；
+       * 2. 把账号池的 `expiresAt` 对账回凭据实际值（issue !IKIRTT —— 存量
+       *    账号的池值可能与凭据不符，早先各路径都不回写）。
+       *
+       * ⚠️ **不代表能续期**：Loomy 没有任何 refresh 端点，这里永远不会产出新
+       * 凭据；失败只记日志，账号是否可用由请求时的业务码判定（见适配器）。
+       */
+      await syncAccountExpiry({
+        pool,
+        provider: this.product.id,
+        credential,
+        accessors: LOOMY_EXPIRY_ACCESSORS,
+        accountId: entry.id,
+        current: entry,
+        tag: '[loomy]',
+        warn: (message) => this.ctx.logger?.warn?.(message),
+      })
 
       try {
         await this.probeCredential(credential)
+        // 探测成功 = 上游认可这个 token：把「登录失效」标清掉（自愈）。
+        await pool.clearSignedOut(entry.id)
       } catch (error) {
         if (error instanceof RefreshTokenExpiredError) {
+          await pool.markSignedOut(entry.id)
           this.ctx.logger?.warn?.(
             `[loomy] 账号 ${entry.id} 的凭证已失效（Loomy 无续期端点，需重新登录）`,
           )

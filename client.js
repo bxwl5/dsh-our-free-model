@@ -230,6 +230,9 @@ window.__ModuleLoader__.load({
         'chan.act.disable': '停用',
         'chan.expires.never': '长效',
         'chan.expires.expired': '已到期，请续期',
+        // Loomy 无续期端点：只报登录日期，不报倒计时（见 expiryText 注释）。
+        'chan.expires.signedIn': '登录于 {date}',
+        'chan.expires.signedOut': '登录已失效，请重新登录',
         'chan.disabled': '已停用',
         'chan.acct.ratelimited': '限流至 {time}',
         'chan.login.title': '登录 {name}',
@@ -748,6 +751,8 @@ window.__ModuleLoader__.load({
         'chan.act.disable': 'Disable',
         'chan.expires.never': 'Long-lived',
         'chan.expires.expired': 'Expired — refresh needed',
+        'chan.expires.signedIn': 'Signed in {date}',
+        'chan.expires.signedOut': 'Signed out — sign in again',
         'chan.disabled': 'Disabled',
         'chan.acct.ratelimited': 'Rate-limited until {time}',
         'chan.login.title': 'Sign in to {name}',
@@ -3382,6 +3387,27 @@ window.__ModuleLoader__.load({
 
     /** Human text for a millisecond timestamp, or the long-lived marker. */
     function expiryText(entry, t) {
+      /**
+       * Loomy：**不显示倒计时**（2026-12-02 对齐 magpie）。
+       *
+       * 登录时声明的 `expire: 1209600`（14 天）只是「向东家申请的时长」，
+       * 上游**并不强制**：实测已过期 11 天的 token 仍然 200、余额正常。
+       * magpie 同样只把 14 天当元数据，失效只由业务码 `100002/020002` 判定，
+       * 且一次成功读取就会把红标洗掉。
+       *
+       * 故这张卡只报「登录于 X 月 X 日」，倒计时/「已到期请续期」在 Loomy 上
+       * 是**假信息**，会误导用户重新登录一个还能用的号。
+       */
+      if (entry?.provider === 'loomy') {
+        // 真·失效只有一种来源：上游业务码（100002/020002）触发的标记。
+        // 下一次成功对话就会把它清掉，所以这张标是自愈的。
+        if (Number.isFinite(entry?.signedOutAtMs) && entry.signedOutAtMs > 0) return t('chan.expires.signedOut')
+        const at = Number(entry?.createdAt)
+        if (!Number.isFinite(at) || at <= 0) return t('chan.expires.never')
+        const d = new Date(at)
+        const ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+        return t('chan.expires.signedIn').replace('{date}', ymd)
+      }
       if (!Number.isFinite(entry?.expiresAt) || entry.expiresAt <= 0) return t('chan.expires.never')
       // expiresAt 是**未来**的到期时刻（凭据 expire_time），不能用 ago()：
       // ago 算 Date.now()-ts 且 Math.max(1,…)，未来时刻差为负 → 恒显示
@@ -3958,7 +3984,9 @@ window.__ModuleLoader__.load({
             'aria-busy': busy === 'add' ? 'true' : undefined,
             onClick: startLogin,
           }, busy === 'add' ? '…' : t('chan.act.add')),
-          accountsCount > 0 ? h('button', {
+          // Loomy 没有续期端点（refresh 只是探测），按钮点了也只会得到「无变化」，
+          // 故整条渠道不渲染「续期」（2026-12-02 用户要求）。
+          accountsCount > 0 && channel.id !== 'loomy' ? h('button', {
             type: 'button', className: 'ofm_actbtn', disabled: busy !== '' || !rpc, 'aria-busy': busy === 'refreshAll' ? 'true' : undefined,
             onClick: () => accountAction('refreshAll', '', async () => {
               for (const row of accounts ?? await rpc('account.list', { provider: channel.id }).then(v => v?.accounts ?? [])) {
@@ -4050,7 +4078,7 @@ window.__ModuleLoader__.load({
                           : t('chan.test.ok').replace('{ms}', String(value?.ms ?? value?.latencyMs ?? '—')))
                       }),
                     }, t('chan.act.test')),
-                    h('button', {
+                    channel.id === 'loomy' ? null : h('button', {
                       type: 'button', className: 'ofm_minibtn', disabled: busy !== '' || !rpc,
                       onClick: () => accountAction('refresh:' + row.id, row.id, async () => {
                         await rpc('account.refresh', { accountId: row.id }, RPC_TIMEOUT.heavy)

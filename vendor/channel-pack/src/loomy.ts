@@ -201,6 +201,16 @@ export function credentialExpiresAtMs(credential: LoomyCredential): number | und
  * 无 `expires_at` 时视为**不过期**：宁可用一个可能过期的凭据去试
  * （服务端会回 `100002`，我们能识别），也不要凭猜测阻止用户使用。
  */
+/**
+ * ⚠️ **不是可用性判据**（2026-12-02 对齐 magpie 后已从所有门禁移除）。
+ *
+ * Loomy 登录时声明的 `expire: 1209600`（14 天）只是「向东家申请的时长」，
+ * 上游并不强制：实测过期 11 天的 token 仍然 200、余额正常。真·失效是
+ * 「HTTP 200 + 业务码 `100002/020002`」（见 `isLoomySessionInvalid`）。
+ *
+ * 保留它只为**展示/诊断**（例如想知道凭据里声明的到期时刻）与既有单测；
+ * 任何「过期 ⇒ 重新登录 / 探测 / 换号」的判据都不要再用它。
+ */
 export function isLoomyExpired(credential: LoomyCredential): boolean {
   const expiresAt = credentialExpiresAtMs(credential)
   return expiresAt !== undefined && expiresAt <= Date.now()

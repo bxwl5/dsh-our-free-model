@@ -28,7 +28,6 @@ import { RemoteCatalogGate } from './remote-catalog-gate.js'
 import { writeModelCatalogClosingNew, restoreModelCatalog } from './model-catalog-cache.js'
 import {
   isLoomyChatModel,
-  isLoomyExpired,
   isLoomyImageModel,
   isLoomySessionInvalid,
   loomyChatHeaders,
@@ -499,7 +498,15 @@ export class LoomyAdapter extends LlmAdapter {
     let credential = await this.options.resolveCredential(options.model)
     let accountId = credential === undefined ? undefined
       : await this.options.accountPool?.findAccountIdByCredential(this.product.id, credential.access_token)
-    if (credential === undefined || isLoomyExpired(credential)) {
+    /**
+     * ⚠️ **不按时钟判过期**（2026-12-02 对齐 magpie）。
+     *
+     * Loomy 登录时声明的 `expire: 1209600`（14 天）只是「向东家申请的时长」，
+     * 上游并不强制 —— 实测已过期 11 天的 token 仍 200 且余额正常；真·失效是
+     * 「HTTP 200 + 业务码 `100002/020002`」（见 `isLoomySessionInvalid`）。
+     * 时钟判据只会让可用账号被无谓地换成探测请求，甚至误判成「需重新登录」。
+     */
+    if (credential === undefined) {
       credential = await this.options.refresh(accountId || undefined)
         ?? await this.options.resolveCredential(options.model)
     }
@@ -609,6 +616,11 @@ export class LoomyAdapter extends LlmAdapter {
           if (!isLoomySessionInvalid(errorText)) {
             throw new LlmError(`loomy: ${errorDetail(errorText)}`, 'SERVER', { status: response.status })
           }
+          /**
+           * 上游明确回了「登录态失效」的业务码 ⇒ 这是**唯一**该标记失效的时刻
+           * （对齐 magpie：时钟不算，只有东家的答复算）。
+           */
+          if (accountId !== undefined) await this.options.accountPool?.markSignedOut(accountId)
           credential = await this.options.refresh(accountId || undefined)
             ?? await this.options.resolveCredential(options.model)
           if (credential === undefined || credential.access_token.length === 0) {
@@ -626,6 +638,8 @@ export class LoomyAdapter extends LlmAdapter {
             { status: response.status },
           )
         }
+        // 一次成功响应即洗掉「登录失效」标（magpie 的「干净读取抹红标」）。
+        if (accountId !== undefined) void this.options.accountPool?.clearSignedOut(accountId)
         for await (const chunk of consumeOpenAiSse(response, { signal: options.signal }, {
           label: 'loomy',
           firstTokenTimeoutMs: resolveFirstTokenTimeoutMs(),
@@ -647,7 +661,7 @@ export class LoomyAdapter extends LlmAdapter {
         if (next === undefined || tried.has(next.accountId)) throw error
         accountId = next.accountId
         credential = next.credential
-        if (isLoomyExpired(credential)) credential = await this.options.refresh(accountId) ?? credential
+        // 换号后同样不按时钟探测（理由见上方「不按时钟判过期」）。
       }
     }
   }

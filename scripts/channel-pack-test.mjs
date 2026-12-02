@@ -528,6 +528,10 @@ async function verifySourceRegressions({ ctx, adapters, call, creds }) {
       accountPool: {
         findAccountIdByCredential: async () => 'a',
         updateModelRateLimit: async (...args) => marked.push(args),
+        // 登录失效标记（2026-12-02）：只在业务码命中时写、成功时清，本用例只验证
+        // 「不抛错」——故做无副作用桩，避免污染上面的 `marked` 断言。
+        markSignedOut: async () => {},
+        clearSignedOut: async () => {},
       },
       nextAccount: async (_model, tried) => {
         selected.push([...tried])

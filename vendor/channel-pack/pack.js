@@ -33300,6 +33300,32 @@ var AccountPool = class _AccountPool {
     await this.writeAccounts(next);
   }
   /**
+   * 记下「上游已判定登录失效」（仅展示）。
+   *
+   * ⚠️ **只由业务码写入**，不要拿本地 `expiresAt` 倒计时来写：Loomy 声明的
+   * 14 天上游并不强制（实测过期 11 天仍可用），按时钟标红会把可用账号误判成
+   * 「需重新登录」（2026-12-02 对齐 magpie）。
+   */
+  async markSignedOut(accountId, now = Date.now()) {
+    if (!Number.isFinite(now)) return;
+    const accounts = this.readAccounts();
+    const idx = accounts.findIndex((a) => a.id === accountId);
+    if (idx === -1) return;
+    const next = [...accounts];
+    next[idx] = { ...next[idx], signedOutAtMs: now };
+    await this.writeAccounts(next);
+  }
+  /** 一次成功读取/对话即可把「登录失效」标清洗掉（magpie 同款自愈）。 */
+  async clearSignedOut(accountId) {
+    const accounts = this.readAccounts();
+    const idx = accounts.findIndex((a) => a.id === accountId);
+    if (idx === -1 || accounts[idx].signedOutAtMs === void 0) return;
+    const next = [...accounts];
+    const { signedOutAtMs: _drop, ...rest } = next[idx];
+    next[idx] = rest;
+    await this.writeAccounts(next);
+  }
+  /**
    * 清理**早已过期**的账号风控标记（过期后只留 {@link RATE_LIMIT_KEEP_MS}）。
    *
    * 与 {@link sweepExpiredRateLimits} 同款节奏，由 index.ts 的定时器调用。
@@ -47260,10 +47286,6 @@ function credentialExpiresAtMs2(credential) {
   const parsed = Number(raw);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : void 0;
 }
-function isLoomyExpired(credential) {
-  const expiresAt = credentialExpiresAtMs2(credential);
-  return expiresAt !== void 0 && expiresAt <= Date.now();
-}
 function loomyChatHeaders(token) {
   return {
     Accept: "text/event-stream",
@@ -47592,7 +47614,7 @@ var LoomyAdapter = class extends LlmAdapter9 {
     }
     let credential = await this.options.resolveCredential(options.model);
     let accountId = credential === void 0 ? void 0 : await this.options.accountPool?.findAccountIdByCredential(this.product.id, credential.access_token);
-    if (credential === void 0 || isLoomyExpired(credential)) {
+    if (credential === void 0) {
       credential = await this.options.refresh(accountId || void 0) ?? await this.options.resolveCredential(options.model);
     }
     if (credential === void 0 || credential.access_token.length === 0) {
@@ -47653,6 +47675,7 @@ var LoomyAdapter = class extends LlmAdapter9 {
           if (!isLoomySessionInvalid(errorText)) {
             throw new LlmError13(`loomy: ${errorDetail(errorText)}`, "SERVER", { status: response.status });
           }
+          if (accountId !== void 0) await this.options.accountPool?.markSignedOut(accountId);
           credential = await this.options.refresh(accountId || void 0) ?? await this.options.resolveCredential(options.model);
           if (credential === void 0 || credential.access_token.length === 0) {
             throw new LlmError13("loomy: credential expired and refresh failed", "AUTH", { status: response.status });
@@ -47672,6 +47695,7 @@ var LoomyAdapter = class extends LlmAdapter9 {
             { status: response.status }
           );
         }
+        if (accountId !== void 0) void this.options.accountPool?.clearSignedOut(accountId);
         for await (const chunk of consumeOpenAiSse(response, { signal: options.signal }, {
           label: "loomy",
           firstTokenTimeoutMs: resolveFirstTokenTimeoutMs6(),
@@ -47693,7 +47717,6 @@ var LoomyAdapter = class extends LlmAdapter9 {
         if (next === void 0 || tried.has(next.accountId)) throw error;
         accountId = next.accountId;
         credential = next.credential;
-        if (isLoomyExpired(credential)) credential = await this.options.refresh(accountId) ?? credential;
       }
     }
   }
@@ -52108,23 +52131,22 @@ var LoomyAuth = class extends Service7 {
         continue;
       }
       if (credential === void 0) continue;
-      if (!isLoomyExpired(credential)) {
-        await syncAccountExpiry({
-          pool,
-          provider: this.product.id,
-          credential,
-          accessors: LOOMY_EXPIRY_ACCESSORS,
-          accountId: entry.id,
-          current: entry,
-          tag: "[loomy]",
-          warn: (message2) => this.ctx.logger?.warn?.(message2)
-        });
-        continue;
-      }
+      await syncAccountExpiry({
+        pool,
+        provider: this.product.id,
+        credential,
+        accessors: LOOMY_EXPIRY_ACCESSORS,
+        accountId: entry.id,
+        current: entry,
+        tag: "[loomy]",
+        warn: (message2) => this.ctx.logger?.warn?.(message2)
+      });
       try {
         await this.probeCredential(credential);
+        await pool.clearSignedOut(entry.id);
       } catch (error) {
         if (error instanceof RefreshTokenExpiredError6) {
+          await pool.markSignedOut(entry.id);
           this.ctx.logger?.warn?.(
             `[loomy] \u8D26\u53F7 ${entry.id} \u7684\u51ED\u8BC1\u5DF2\u5931\u6548\uFF08Loomy \u65E0\u7EED\u671F\u7AEF\u70B9\uFF0C\u9700\u91CD\u65B0\u767B\u5F55\uFF09`
           );

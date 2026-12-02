@@ -1559,6 +1559,34 @@ export class AccountPool {
   }
 
   /**
+   * 记下「上游已判定登录失效」（仅展示）。
+   *
+   * ⚠️ **只由业务码写入**，不要拿本地 `expiresAt` 倒计时来写：Loomy 声明的
+   * 14 天上游并不强制（实测过期 11 天仍可用），按时钟标红会把可用账号误判成
+   * 「需重新登录」（2026-12-02 对齐 magpie）。
+   */
+  async markSignedOut(accountId: string, now: number = Date.now()): Promise<void> {
+    if (!Number.isFinite(now)) return
+    const accounts = this.readAccounts()
+    const idx = accounts.findIndex(a => a.id === accountId)
+    if (idx === -1) return
+    const next = [...accounts]
+    next[idx] = { ...next[idx]!, signedOutAtMs: now }
+    await this.writeAccounts(next)
+  }
+
+  /** 一次成功读取/对话即可把「登录失效」标清洗掉（magpie 同款自愈）。 */
+  async clearSignedOut(accountId: string): Promise<void> {
+    const accounts = this.readAccounts()
+    const idx = accounts.findIndex(a => a.id === accountId)
+    if (idx === -1 || accounts[idx]!.signedOutAtMs === undefined) return
+    const next = [...accounts]
+    const { signedOutAtMs: _drop, ...rest } = next[idx]!
+    next[idx] = rest
+    await this.writeAccounts(next)
+  }
+
+  /**
    * 清理**早已过期**的账号风控标记（过期后只留 {@link RATE_LIMIT_KEEP_MS}）。
    *
    * 与 {@link sweepExpiredRateLimits} 同款节奏，由 index.ts 的定时器调用。
