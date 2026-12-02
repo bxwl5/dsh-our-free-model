@@ -90,6 +90,19 @@ import { createChannelFetch } from './channel-fetch.js'
 import { installGlobalFetchScrub } from './content-fingerprint.js'
 import { attachDirectFetch, createDirectFetch, type SignedChannelOutlet } from './direct-fetch.js'
 export { directFetch, directLane, createDirectFetch, closeDirectFetch } from './direct-fetch.js'
+// 画图 / 改图上游调用（2026-12-02 方案 A）：独立端点接出前，先让渠道包导出，
+// 供独立端 worker 与插件侧路由共用同一份实现。
+export {
+  generateLoomyImage,
+  editLoomyImage,
+  loomyImageHeaders,
+  loomyImageErrorCode,
+  LOOMY_IMAGE_GENERATIONS_PATH,
+  LOOMY_IMAGE_EDITS_PATH,
+  type LoomyImageOptions,
+  type LoomyImageResponse,
+  type LoomyImageResult,
+} from './loomy-images.js'
 export { createChannelFetch, parseWindowsProxy, channelProxyBypassed } from './channel-fetch.js'
 import { execFile } from 'node:child_process'
 

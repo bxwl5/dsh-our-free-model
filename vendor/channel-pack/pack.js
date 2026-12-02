@@ -5739,7 +5739,7 @@ var require_formdata = __commonJS({
     var getFormDataState;
     var setFormDataState;
     var getFormDataBoundary;
-    var FormData = class {
+    var FormData2 = class {
       #state = [];
       #boundary = null;
       constructor(form = void 0) {
@@ -5856,8 +5856,8 @@ var require_formdata = __commonJS({
         };
       }
     };
-    iteratorMixin("FormData", FormData, getFormDataState, "name", "value", webidl.is.FormData);
-    Object.defineProperties(FormData.prototype, {
+    iteratorMixin("FormData", FormData2, getFormDataState, "name", "value", webidl.is.FormData);
+    Object.defineProperties(FormData2.prototype, {
       append: kEnumerableProperty,
       delete: kEnumerableProperty,
       get: kEnumerableProperty,
@@ -5885,7 +5885,7 @@ var require_formdata = __commonJS({
       }
       return { name: name2, value };
     }
-    module.exports = { FormData, makeEntry, setFormDataState, getFormDataBoundary };
+    module.exports = { FormData: FormData2, makeEntry, setFormDataState, getFormDataBoundary };
   }
 });
 
@@ -6229,7 +6229,7 @@ var require_body = __commonJS({
       fullyReadBody,
       extractMimeType
     } = require_util2();
-    var { FormData, setFormDataState, getFormDataBoundary } = require_formdata();
+    var { FormData: FormData2, setFormDataState, getFormDataBoundary } = require_formdata();
     var { webidl } = require_webidl();
     var assert = __require("node:assert");
     var { isErrored, isDisturbed } = __require("node:stream");
@@ -6427,13 +6427,13 @@ Content-Type: ${value.type || "application/octet-stream"}\r
               switch (mimeType.essence) {
                 case "multipart/form-data": {
                   const parsed = multipartFormDataParser(value, mimeType);
-                  const fd = new FormData();
+                  const fd = new FormData2();
                   setFormDataState(fd, parsed);
                   return fd;
                 }
                 case "application/x-www-form-urlencoded": {
                   const entries = new URLSearchParams(value.toString());
-                  const fd = new FormData();
+                  const fd = new FormData2();
                   for (const [name2, value2] of entries) {
                     fd.append(name2, value2);
                   }
@@ -73202,6 +73202,124 @@ function registerOpencodeLlm(ctx, options) {
   return adapter;
 }
 
+// vendor/channel-pack/src/loomy-images.ts
+var LOOMY_IMAGE_GENERATIONS_PATH = "/images/generations";
+var LOOMY_IMAGE_EDITS_PATH = "/images/edits";
+function loomyImageHeaders(token) {
+  return {
+    Accept: "application/json",
+    Authorization: `Bearer ${token}`,
+    token
+  };
+}
+function toError(status, body) {
+  let message2 = body;
+  try {
+    const parsed = JSON.parse(body);
+    const error = parsed.error;
+    const text = error?.message ?? parsed.message ?? parsed.desc;
+    if (typeof text === "string" && text.length > 0) message2 = text;
+  } catch {
+    message2 = body.slice(0, 300);
+  }
+  return Object.assign(new Error(`loomy: ${message2}`), {
+    status
+    // `LlmError` 的 code 由上层映射；这里只保证 `status` 与文案可用。
+  });
+}
+function toResponse(payload) {
+  const record = typeof payload === "object" && payload !== null ? payload : {};
+  const data = Array.isArray(record.data) ? record.data : [];
+  const images = [];
+  for (const item of data) {
+    if (typeof item !== "object" || item === null) continue;
+    const entry = item;
+    const url = typeof entry.url === "string" && entry.url.length > 0 ? entry.url : void 0;
+    const base64 = typeof entry.b64_json === "string" && entry.b64_json.length > 0 ? entry.b64_json : void 0;
+    if (url === void 0 && base64 === void 0) continue;
+    images.push({ ...url === void 0 ? {} : { url }, ...base64 === void 0 ? {} : { base64 } });
+  }
+  const points = record.points_consumed;
+  return {
+    images,
+    ...typeof points === "number" ? { pointsConsumed: points } : {},
+    raw: record
+  };
+}
+async function generateLoomyImage(options) {
+  const fetcher = options.fetcher ?? directFetch;
+  const body = {
+    model: options.model,
+    prompt: options.prompt,
+    ...options.n === void 0 ? {} : { n: options.n },
+    ...options.size === void 0 ? {} : { size: options.size }
+  };
+  const response = await fetcher(
+    `${options.product.apiBase}${LOOMY_IMAGE_GENERATIONS_PATH}`,
+    {
+      method: "POST",
+      headers: {
+        ...loomyImageHeaders(options.credential.access_token),
+        "Content-Type": "application/json; charset=utf-8"
+      },
+      body: JSON.stringify(body),
+      ...options.signal === void 0 ? {} : { signal: options.signal }
+    }
+  );
+  const text = await response.text();
+  if (!response.ok) throw toError(response.status, text);
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error(`loomy: \u751F\u56FE\u54CD\u5E94\u4E0D\u662F JSON\uFF08HTTP ${response.status}\uFF09`);
+  }
+  return toResponse(parsed);
+}
+async function editLoomyImage(options) {
+  const fetcher = options.fetcher ?? directFetch;
+  const form = new FormData();
+  form.set("model", options.model);
+  form.set("prompt", options.prompt);
+  if (options.n !== void 0) form.set("n", String(options.n));
+  if (options.size !== void 0) form.set("size", options.size);
+  const blob = options.image instanceof Blob ? options.image : new Blob(
+    [options.image.buffer.slice(
+      options.image.byteOffset,
+      options.image.byteOffset + options.image.byteLength
+    )],
+    { type: options.mimeType ?? "image/png" }
+  );
+  form.set("image", blob, options.imageName ?? "image.png");
+  const response = await fetcher(
+    `${options.product.apiBase}${LOOMY_IMAGE_EDITS_PATH}`,
+    {
+      method: "POST",
+      // ⚠️ 不手动设 Content-Type：multipart 的 boundary 必须由运行时生成。
+      headers: loomyImageHeaders(options.credential.access_token),
+      body: form,
+      ...options.signal === void 0 ? {} : { signal: options.signal }
+    }
+  );
+  const text = await response.text();
+  if (!response.ok) throw toError(response.status, text);
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error(`loomy: \u6539\u56FE\u54CD\u5E94\u4E0D\u662F JSON\uFF08HTTP ${response.status}\uFF09`);
+  }
+  return toResponse(parsed);
+}
+function loomyImageErrorCode(status) {
+  if (status === 401 || status === 403) return "AUTH";
+  if (status === 406) return "UNSUPPORTED";
+  if (status === 402) return "QUOTA_EXCEEDED";
+  if (status === 429) return "RATE_LIMIT";
+  if (status >= 500) return "SERVER";
+  return "BAD_REQUEST";
+}
+
 // vendor/channel-pack/src/index.ts
 import { execFile as execFile2 } from "node:child_process";
 function lazyOpencodeUserAgent() {
@@ -74614,6 +74732,8 @@ function apply(ctx, config = {}) {
 }
 export {
   Config,
+  LOOMY_IMAGE_EDITS_PATH,
+  LOOMY_IMAGE_GENERATIONS_PATH,
   apply,
   channelProxyBypassed,
   closeDirectFetch,
@@ -74621,7 +74741,11 @@ export {
   createDirectFetch,
   directFetch,
   directLane,
+  editLoomyImage,
+  generateLoomyImage,
   inject,
+  loomyImageErrorCode,
+  loomyImageHeaders,
   makeReadImage,
   makeReadImageRequest,
   name,
