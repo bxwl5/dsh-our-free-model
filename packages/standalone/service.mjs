@@ -11,6 +11,7 @@ import { isModelHidden } from '../../src/store.js'
 import { commitsAnswer, describe } from '../../src/adapter.js'
 import { createManagement, panelPasswordState } from './management.mjs'
 import { createChannelRuntime } from './channels/runtime.mjs'
+import { createImageRoute } from './images-route.mjs'
 import {
   COMBO_CHANNEL, isComboEntry, normalizeCombos, buildComboCatalog,
   comboChain, noteComboServed, pruneRotation,
@@ -604,6 +605,11 @@ export async function startStandalone({
         await reconcileRelay()
       },
     })
+    // 画图/改图：独立 handler（API Key 鉴权），转发到渠道 Worker。
+    const imageRoute = createImageRoute({
+      config: () => settings.get(),
+      image: call => channels.image(call),
+    })
     listener = await startForwardServer({
       config: () => ({ host, port: requestedPort, enabled: settings.get().enabled !== false, key: settings.get().forwardKey }),
       // 同上：延迟读取，确保拿到 combo 包装后的 complete。
@@ -631,7 +637,11 @@ export async function startStandalone({
           channels: channelState,
         }
       },
-      handleRequest: management.handleRequest,
+      // 画图/改图走推理面的 API Key 鉴权，排在面板路由之前。
+      handleRequest: async (req, res) => {
+        if (await imageRoute(req, res)) return true
+        return management.handleRequest(req, res)
+      },
       log: message => logger.warn?.(`our-free-model standalone: ${message}`),
     })
     management.setPort(listener.port)

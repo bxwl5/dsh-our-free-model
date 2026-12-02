@@ -486,6 +486,7 @@ export function rankLanAddresses(interfaces) {
 const RELAY_PATHS = new Set([
   '/v1/models', '/models',
   '/v1/chat/completions', '/chat/completions',
+  '/v1/images/generations', '/v1/images/edits',
   '/v1/responses', '/responses',
   '/v1/messages', '/messages',
   '/v1/messages/count_tokens', '/messages/count_tokens',
