@@ -58,6 +58,7 @@ import { registerAdapterIdempotent } from './llm-register-compat.js'
 import { translateReasoningEffort } from './reasoning-ladder.js'
 import { reportLedgerAccount } from './token-ledger.js'
 import { retryAfterMsFromResponse } from './retry-after.js'
+import { resolveMaxOutputTokens } from './max-output.js'
 
 /** 目录条目（远端与兜底共用的输出形状）。 */
 export interface OpencodeCatalogEntry extends OpencodeFallbackModel {}
@@ -371,26 +372,23 @@ export class OpencodeAdapter extends LlmAdapter {
     if (contextWindow > 0) {
       resolved.context = { contextWindow }
     }
-    // ⚠️⚠️ **刻意不声明 `defaultMaxTokens`**（issue IKJJ68 提到它，这里说明取舍）：
-    //
-    // DSH 的契约是「用户未指定 `max_tokens` 时直接拿它填请求」
-    // （`defaulted = config.maxTokens === undefined && info.defaultMaxTokens !== undefined
-    //   ? { maxTokens: info.defaultMaxTokens } : …`），且必须是**安全正整数**，
-    // 否则 dsh-llm 直接抛 `adapter returned invalid default maxTokens`。
-    //
-    // 能力表里有 `limit.output`（models.dev 的 `limit.output`），但那是
-    // **模型单次输出上限**，不是「合理的默认输出预算」。实测 2026-10-02：
-    //   · big-pickle = 32000、nemotron-3-ultra-free = 128000、
-    //     space-bunny-free = **524288**（荒谬）
-    //   · 给到这些值**不会被服务端拒绝**（三个都 200 —— 我最初担心的
-    //     「免费通道会拒」**不成立**，已推翻）
-    //   · **不给** `max_tokens` 时服务端用自己的默认值，实测 667 tokens
-    //     且 `finish=stop`（自然结束，非截断）
-    //   · 唯一真实风险是**给小了被限死**：给 100 就真的 `finish=length` 截在 100
-    //
-    // ⇒ 不下发：当前「不下发」的行为实测就是好的，而下发等于**我们替用户决定**
-    // 每轮按上限请求（space-bunny-free 的 51 万尤其荒谬）。真要默认值，
-    // 应当按渠道实测出一个安全值，而不是拿上限顶替。
+    /**
+     * 单次输出上限：**必须声明**（2026-12-02 用户要求，全渠道统一口径）。
+     *
+     * 此前这里「刻意不声明」并有以下理由 —— 它们**部分成立但结论已过时**：
+     * - DSH 契约确如所述：`defaulted = config.maxTokens === undefined
+     *   && info.defaultMaxTokens !== undefined ? { maxTokens: info.defaultMaxTokens } : …`；
+     * - 不给时服务端用自己的默认值（实测 667 token），**但那不是「安全」**：
+     *   一旦服务端默认值调小（千问办公 `minimax-m3.1-flash` 实测 54 token），
+     *   回答就会在几十 token 处被截断成 `finish_reason:'length'`，
+     *   而 UI 只会说「已达到输出 token 上限」，本地完全无从调整。
+     * - 能力表的 `limit.output` 确实不该直接当预算用（`space-bunny-free` 的
+     *   524288 荒谬）—— 所以这里**不读** `limit.output`，只在缺值时给统一的
+     *   {@link DEFAULT_MAX_OUTPUT_TOKENS}（64K，见 `max-output.ts` 的取值依据）。
+     *
+     * ⇒ 结论：catalog 有明确值就用它，没有就 64K，**不再交给上游默认值**。
+     */
+    resolved.defaultMaxTokens = resolveMaxOutputTokens()
     // ⚠️⚠️ **思考档位**（issue IKJJ0V 修复，此前完全没声明 ⇒ 选择器永不出现）。
     //
     // 契约（读 DSH 内核 `dsh-api-session-controller/lib/types/catalog.js` 得到，

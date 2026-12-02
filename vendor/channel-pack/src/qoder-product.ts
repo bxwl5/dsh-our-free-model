@@ -51,6 +51,14 @@ export interface QoderFallbackModel {
   /** 是否免费额度模型（远端 `is_free`）。 */
   isFree?: boolean
   /**
+   * 单次输出上限（远端 `max_output_tokens`）。
+   *
+   * ⚠️ 实测（2026-12-02，千问办公 14 个模型）**该字段全部缺失** —— 故实际上
+   * 永远走 {@link DEFAULT_MAX_OUTPUT_TOKENS} 兜底；保留字段是为了上游某天开始
+   * 下发时自动生效，不必再改解析。
+   */
+  maxTokens?: number
+  /**
    * 计费倍率（目录 `price_factor`）。
    *
    * ⚠️ 字段名是 **`price_factor`**，不是 `cost_multiplier`（后者不存在于

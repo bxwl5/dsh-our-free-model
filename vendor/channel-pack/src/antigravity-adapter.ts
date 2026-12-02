@@ -70,6 +70,7 @@ import { RemoteCatalogGate } from './remote-catalog-gate.js'
 import { consumeGeminiSse, translateGeminiRequest } from './antigravity-messages.js'
 import { persistGeminiProject, resolveGeminiProject } from './antigravity-project.js'
 import type { AntigravitySigStore } from './antigravity-sigstore.js'
+import { resolveMaxOutputTokens } from './max-output.js'
 
 /** 最多换几个账号（含起始账号）。 */
 const ANTIGRAVITY_MAX_ROTATE = 3
@@ -549,10 +550,8 @@ export class AntigravityAdapter extends LlmAdapter {
     // `INVALID_MODEL_MAX_TOKENS`，**整轮对话起不来**（不是降级，是崩）。
     // ⚠️ 先取局部变量再判：`entry.maxTokens` 是可选属性，
     // `Number.isSafeInteger` 不做类型收窄，直接连写会报 TS18048。
-    const maxTokens = entry?.maxTokens
-    if (maxTokens !== undefined && Number.isSafeInteger(maxTokens) && maxTokens > 0) {
-      resolved.defaultMaxTokens = maxTokens
-    }
+    // 远端没有该模型的输出上限时用 64K 兜底（否则预算交给上游默认值，见 max-output.ts）。
+    resolved.defaultMaxTokens = resolveMaxOutputTokens(entry?.maxTokens)
     // ⚠️ 无档位的模型（例如用户手填的未知 id）⇒ `undefined` ⇒ **不声明**
     //（空数组会让面板显示一个点不开的空下拉框）。
     if (entry !== undefined) {

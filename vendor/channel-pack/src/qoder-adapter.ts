@@ -60,6 +60,7 @@ import {
   queueDelayMs,
   type QueueInfo,
 } from './model-queue.js'
+import { resolveMaxOutputTokens } from './max-output.js'
 
 /**
  * 本模块内使用的别名（`export { … as …
@@ -658,10 +659,17 @@ export function parseQoderCatalog(
         }
       }
     }
+    // 输出上限：千问办公当前恒为缺失（见 `QoderFallbackModel.maxTokens` 注释），
+    // 只在上游某天下发时才带上，否则交给 `resolveMaxOutputTokens` 兜底。
+    const maxOutputTokens = typeof item.max_output_tokens === 'number'
+      && Number.isSafeInteger(item.max_output_tokens) && item.max_output_tokens > 0
+      ? item.max_output_tokens
+      : undefined
     const entry: QoderFallbackModel = {
       id: key,
       name,
       contextWindow,
+      ...(maxOutputTokens === undefined ? {} : { maxTokens: maxOutputTokens }),
       supportsImage: item.is_vl === true,
       supportsThinking: item.is_reasoning === true
         || (item.thinking_config !== undefined && item.thinking_config !== null),
@@ -1079,6 +1087,18 @@ export class QoderAdapter extends LlmAdapter {
     // 上下文窗口：兜底表是**本地估计值**。未知模型不编造 context
     // （宁可让 DSH 用默认值，也不要报一个假的窗口大小）。
     if (entry !== undefined) resolved.context = { contextWindow: entry.contextWindow }
+    /**
+     * 单次输出上限（**必须声明**）。
+     *
+     * ⚠️ 千问办公 `minimax-m3.1-flash` 2026-12-02 的真实故障：目录里**没有**
+     * `max_output_tokens`（14 个模型全没有），本适配器此前也不声明
+     * `defaultMaxTokens` ⇒ 请求根本不带 `max_tokens` ⇒ 输出预算由上游默认值决定。
+     * 实测上游默认值极小：两轮分别在 **54 / 112 token** 处以 `finish_reason:'length'`
+     * 结束，UI 报「已达到输出 token 上限」，而账本上看不出任何异常。
+     *
+     * ⇒ 兜底顺序「远端 `max_output_tokens` → 64K」（见 `max-output.ts`）。
+     */
+    resolved.defaultMaxTokens = resolveMaxOutputTokens(entry?.maxTokens)
     // 思考档位：见 `qoderEffortsFor` 的三条口径（含「关闭思考」的追加规则）。
     if (entry !== undefined) {
       const efforts = qoderEffortsFor(entry)

@@ -22,6 +22,7 @@ import {
 } from './llm-register-compat.js'
 import { reportLedgerAccount } from './token-ledger.js'
 import { baseHttpErrorCode, serializeMessages as originSerializeMessages } from './openai-compat.js'
+import { resolveMaxOutputTokens } from './max-output.js'
 
 export const CHAT_API_BASE = 'https://snap-access.cn-north-4.myhuaweicloud.com/api/v2'
 export const PROVIDER = 'codearts'
@@ -1295,7 +1296,7 @@ export class CodeArtsAdapter extends LlmAdapter {
     const resolved: LlmResolvedModelInfo = { provider, id: model, name }
     if (contextWindow !== undefined) resolved.context = { contextWindow }
     // 输出上限同样以远端为准；没下发就不设，绝不编造。
-    if (maxTokens !== undefined) resolved.defaultMaxTokens = maxTokens
+    resolved.defaultMaxTokens = resolveMaxOutputTokens(maxTokens)
     // 思考开关（实测，2026-09-29）：本网关**唯一**真正生效的思考控制是
     // 顶层 `thinking.type`。`reasoning_effort`（含 low/high/none/minimal）与
     // 嵌套 `reasoning.effort` 都被服务端接受但**完全无效果**（判据为服务端

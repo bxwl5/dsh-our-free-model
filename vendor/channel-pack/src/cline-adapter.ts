@@ -71,6 +71,7 @@ import {
   isTransportError,
   serializeMessages,
 } from './openai-compat.js'
+import { resolveMaxOutputTokens } from './max-output.js'
 
 /** 本适配器注册的 provider 路由名（等价于 `CLINE.id`）。 */
 
@@ -521,8 +522,7 @@ export class ClineAdapter extends LlmAdapter {
     // 单次输出上限：必须声明为 `defaultMaxTokens`，否则 DSH 只在调用方显式
     // 给值时才下发 `max_tokens`，上限永久退回网关默认值
     //（这正是 buddy 那条「回答在 32000 token 处被截断」的根因）。
-    const maxTokens = clampClineMaxTokens(entry?.maxTokens)
-    if (maxTokens !== undefined) resolved.defaultMaxTokens = maxTokens
+    resolved.defaultMaxTokens = resolveMaxOutputTokens(clampClineMaxTokens(entry?.maxTokens))
     // 思考档位：对**所有**模型统一声明（远端不下发档位，见产品配置注释）。
     // 这是 composer 里「思考强度」选择器的唯一入口 —— 不声明则 UI 显示
     // 「当前模型未提供推理等级」。

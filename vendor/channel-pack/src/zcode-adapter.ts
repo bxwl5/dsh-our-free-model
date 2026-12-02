@@ -118,6 +118,7 @@ import {
   noteZcodeRequestOk,
   noteZcodeRequestSent,
 } from './zcode-diagnostics.js'
+import { resolveMaxOutputTokens } from './max-output.js'
 
 /** 本适配器注册的 provider 路由名（等价于 `ZCODE.id`）。 */
 export const PROVIDER = 'zcode'
@@ -804,8 +805,7 @@ export class ZcodeAdapter extends LlmAdapter {
     if (contextWindow !== undefined && contextWindow > 0) {
       resolved.context = { contextWindow }
     }
-    const maxTokens = positiveMaxTokens(entry?.maxTokens ?? fallback?.maxTokens)
-    if (maxTokens !== undefined) resolved.defaultMaxTokens = maxTokens
+    resolved.defaultMaxTokens = resolveMaxOutputTokens(entry?.maxTokens, fallback?.maxTokens)
     /**
      * ★ **思考档位必须在这里声明** —— 否则 DSH 的选择器根本不出现。
      *

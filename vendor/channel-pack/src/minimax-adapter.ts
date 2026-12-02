@@ -62,6 +62,7 @@ import {
   type MinimaxCredential,
   type MinimaxModelEntry,
 } from './minimax.js'
+import { resolveMaxOutputTokens } from './max-output.js'
 
 /**
  * 前缀识别「必须 adaptive thinking」的模型。
@@ -342,10 +343,8 @@ export class MinimaxAdapter extends LlmAdapter {
     // 第二个条件会报 TS18048（'entry.maxTokens' is possibly 'undefined'）。
     // 取出局部变量后 `!== undefined` 即可正常收窄，判据本身（safe integer + > 0）
     // 与 brief 完全一致；`raccoon-adapter.ts` 的 `positiveMaxTokens` 同款写法。
-    const maxTokens = entry?.maxTokens
-    if (maxTokens !== undefined && Number.isSafeInteger(maxTokens) && maxTokens > 0) {
-      resolved.defaultMaxTokens = maxTokens
-    }
+    // 远端缺值时 64K 兜底（见 max-output.ts）。
+    resolved.defaultMaxTokens = resolveMaxOutputTokens(entry?.maxTokens)
     // ⚠️ 只有 M3.1-Flash-Preview 有档位；其余返回 undefined 表示不声明
     if (entry !== undefined) {
       const reasoning = minimaxReasoningInfo(entry)

@@ -49,10 +49,12 @@ export interface OpencodeModelCapability {
   /**
    * 模型单次输出上限（0 = 未知）。
    *
-   * ⚠️ **刻意不下发给 DSH 的 `defaultMaxTokens`**（issue IKJJ68）。
-   * 它是**上限**而非「合理的默认输出预算」：DSH 会在用户未指定 `max_tokens` 时
-   * 直接拿它填请求，于是每轮都按上限走 —— 而 `space-bunny-free` 的上限是
-   * **524288**、`nemotron-3-ultra-free` 是 128000，作为「默认」明显荒谬。
+   * ⚠️ **本字段不直接下发给 DSH 的 `defaultMaxTokens`**（issue IKJJ68）：
+   * 它是**上限**而非「合理的默认输出预算」—— `space-bunny-free` 是 **524288**、
+   * `nemotron-3-ultra-free` 是 128000，作为每轮默认值明显荒谬。
+   * 但「不下发**任何**默认值」同样不行：等于把预算交给上游默认值，实测可被
+   * 缩到几十 token（千问办公 54 token 截断）。
+   * ⇒ 现口径：**不读本字段**，缺值时统一用 64K（见 `max-output.ts`）。
    *
    * ⚠️ 实测 2026-10-02 澄清了两件事（别再凭猜写这里的注释）：
    *   ① 给到这些值**不会被服务端拒绝**（big-pickle 32000 / nemotron 128000 /

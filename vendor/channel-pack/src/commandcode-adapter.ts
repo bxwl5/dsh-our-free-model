@@ -55,6 +55,7 @@ import {
 import { providerCatalogVisible } from './account-pool.js'
 import { consumeAnthropicSse, toAnthropicMessages, toAnthropicTools } from './zcode-anthropic.js'
 import { registerAdapterIdempotent } from './llm-register-compat.js'
+import { resolveMaxOutputTokens } from './max-output.js'
 
 /** 首 token 空闲超时（毫秒）。 */
 const FIRST_TOKEN_TIMEOUT_MS = 300_000
@@ -225,8 +226,7 @@ export class CommandCodeAdapter extends LlmAdapter {
     if (entry?.contextWindow !== undefined) resolved.context = { contextWindow: entry.contextWindow }
     // 必须声明 defaultMaxTokens，否则 DSH 只在调用方显式给值时才下发
     // max_tokens，上限永久退回网关默认值。
-    const maxTokens = entry?.maxTokens ?? this.options.fallbackMaxTokens
-    if (maxTokens !== undefined && maxTokens > 0) resolved.defaultMaxTokens = maxTokens
+    resolved.defaultMaxTokens = resolveMaxOutputTokens(entry?.maxTokens, this.options.fallbackMaxTokens)
     return resolved
   }
 

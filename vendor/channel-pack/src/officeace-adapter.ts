@@ -42,6 +42,7 @@ import {
 } from './openai-compat.js'
 import { providerCatalogVisible } from './account-pool.js'
 import { registerAdapterIdempotent } from './llm-register-compat.js'
+import { resolveMaxOutputTokens } from './max-output.js'
 
 const FIRST_TOKEN_TIMEOUT_MS = 300_000
 const CHUNK_TIMEOUT_MS = 300_000
@@ -246,7 +247,8 @@ export class OfficeAceAdapter extends LlmAdapter {
       inputModalities: ['text'],
     }
     if (contextWindow !== undefined) resolved.context = { contextWindow }
-    if (maxTokens !== undefined && maxTokens > 0) resolved.defaultMaxTokens = maxTokens
+    // 远端与兜底表都没有时用 64K（见 max-output.ts）。
+    resolved.defaultMaxTokens = resolveMaxOutputTokens(maxTokens)
     return resolved
   }
 

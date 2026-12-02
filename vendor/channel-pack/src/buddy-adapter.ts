@@ -53,6 +53,7 @@ import {
 } from './llm-register-compat.js'
 import { reportLedgerAccount } from './token-ledger.js'
 import { baseHttpErrorCode, serializeMessages as originSerializeMessages } from './openai-compat.js'
+import { resolveMaxOutputTokens } from './max-output.js'
 
 /**
  * CodeBuddy（中国版）的 chat completions 基址。
@@ -1155,13 +1156,15 @@ export class BuddyAdapter extends LlmAdapter {
     // 「已达到输出 token 上限」。这与 codearts 适配器显式发 max_tokens 的做法
     // （llm-adapter.ts）本应一致。
     //
-    // 远端与兜底表都没有该模型的值时**保持 undefined**，交给网关默认值：
-    // 编造一个偏大的值会让服务端 400 拒绝（参考 codearts 131072 被拒的实测），
-    // 偏小则无谓截断用户输出。
-    const maxOutputTokens = positiveMaxTokens(
-      this.remoteMeta.get(model)?.maxOutputTokens ?? this.productFallbackMeta.get(model)?.maxOutputTokens,
+    // 远端与兜底表都没有该模型的值时用 **64K 兜底**（`resolveMaxOutputTokens`，
+    // 2026-12-02 起全渠道统一口径）：此前是「保持 undefined，交给网关默认值」，
+    // 而网关默认可能被上游悄悄调小（千问办公实测缩到 54 token），
+    // 届时回答在几十 token 处就被截断且本地无从调整。
+    // 64000 稳在安全侧：被拒的实测都是 128000 以上（codearts 131072）。
+    resolved.defaultMaxTokens = resolveMaxOutputTokens(
+      this.remoteMeta.get(model)?.maxOutputTokens,
+      this.productFallbackMeta.get(model)?.maxOutputTokens,
     )
-    if (maxOutputTokens !== undefined) resolved.defaultMaxTokens = maxOutputTokens
     // 思考等级：这是"思考强度"选择器出现在模型选择里的唯一入口——composer
     // 读取 resolveModel().reasoning。无等级可选的模型不声明该字段，UI 显示
     // "当前模型未提供推理等级"。

@@ -49,6 +49,7 @@ import {
 } from './openai-compat.js'
 import { providerCatalogVisible } from './account-pool.js'
 import { registerAdapterIdempotent } from './llm-register-compat.js'
+import { resolveMaxOutputTokens } from './max-output.js'
 
 const FIRST_TOKEN_TIMEOUT_MS = 300_000
 const CHUNK_TIMEOUT_MS = 300_000
@@ -449,7 +450,8 @@ export class AutoClawAdapter extends LlmAdapter {
       inputModalities: ['text'],
     }
     if (entry?.contextWindow !== undefined) resolved.context = { contextWindow: entry.contextWindow }
-    if (entry?.maxTokens !== undefined && entry.maxTokens > 0) resolved.defaultMaxTokens = entry.maxTokens
+    // 远端缺值时 64K 兜底（见 max-output.ts）：不声明就等于把预算交给上游默认值。
+    resolved.defaultMaxTokens = resolveMaxOutputTokens(entry?.maxTokens)
     /**
      * 思考档位：来自远端 `reasoningLevel`（实测 `['low','high','max']`）。
      *

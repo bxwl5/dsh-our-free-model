@@ -48,6 +48,7 @@ import {
   isTransportError,
   serializeMessages,
 } from './openai-compat.js'
+import { resolveMaxOutputTokens } from './max-output.js'
 
 /** 本适配器注册的 provider 路由名（等价于 `LOOMY.id`）。 */
 
@@ -398,6 +399,10 @@ export class LoomyAdapter extends LlmAdapter {
     if (contextWindow !== undefined && contextWindow > 0) {
       resolved.context = { contextWindow }
     }
+    // 单次输出上限：Loomy 目录**从不下发**该字段，故一律 64K 兜底
+    // （不声明 = 把预算交给上游默认值，见 max-output.ts 的故障记录）。
+    resolved.defaultMaxTokens = resolveMaxOutputTokens()
+
     // 思考档位：**远端 `reasoning_efforts` 直接生成**（用户要求）。
     const reasoning = this.reasoningFor(entry, fallback)
     if (reasoning !== undefined) resolved.reasoning = reasoning

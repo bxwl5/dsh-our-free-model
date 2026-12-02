@@ -49,6 +49,7 @@ import {
   registerAdapterIdempotent,
 } from './llm-register-compat.js'
 import { reportLedgerAccount } from './token-ledger.js'
+import { resolveMaxOutputTokens } from './max-output.js'
 
 /** 本适配器注册的 provider 路由名。 */
 export const PROVIDER = 'trae'
@@ -944,8 +945,7 @@ export class TraeAdapter extends LlmAdapter {
     }
     const contextWindow = this.contextWindowFor(model)
     if (contextWindow !== undefined) resolved.context = { contextWindow }
-    const maxTokens = this.maxOutputTokensFor(model)
-    if (maxTokens !== undefined) resolved.defaultMaxTokens = maxTokens
+    resolved.defaultMaxTokens = resolveMaxOutputTokens(this.maxOutputTokensFor(model))
     // 推理强度档位：远端 `reasoning_effort_config` 权威（见 reasoningFor）。
     const reasoning = this.reasoningFor(model)
     if (reasoning !== undefined) resolved.reasoning = reasoning

@@ -62,6 +62,7 @@ import {
   isTransportError,
   serializeMessages,
 } from './openai-compat.js'
+import { resolveMaxOutputTokens } from './max-output.js'
 
 /** 本适配器注册的 provider 路由名（等价于 `RACCOON.id`）。 */
 export const PROVIDER = 'raccoon'
@@ -361,8 +362,7 @@ export class RaccoonAdapter extends LlmAdapter {
       resolved.context = { contextWindow }
     }
     // ⚠️ 远端非法值必须过滤（见 positiveMaxTokens）：不声明就让 DSH 用默认值。
-    const maxTokens = positiveMaxTokens(entry?.maxTokens ?? fallback?.maxTokens)
-    if (maxTokens !== undefined) resolved.defaultMaxTokens = maxTokens
+    resolved.defaultMaxTokens = resolveMaxOutputTokens(entry?.maxTokens, fallback?.maxTokens)
     // 思考档位（两态：深度思考 / 关闭思考）。实测确证见 `raccoonReasoningInfo`。
     // ⚠️ 所有模型一致 —— `extra_body.thinking` 是 provider 级方言，与模型无关。
     resolved.reasoning = raccoonReasoningInfo()
