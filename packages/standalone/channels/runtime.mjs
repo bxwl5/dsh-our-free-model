@@ -149,6 +149,19 @@ export async function createChannelRuntime({ dataDir, logger = console, stats })
       if (typeof body?.method !== 'string' || !Object.hasOwn(body, 'payload')) throw Object.assign(new Error('渠道请求缺少 method 或 payload'), { statusCode: 400 })
       return call('rpc', { call: { method: body.method, payload: body.payload } }, signal, undefined, 10 * 60000)
     },
+    /**
+     * 画图 / 改图（2026-12-02 方案 A）。转发到渠道 Worker，凭据与换号逻辑在
+     * worker 侧（`image()`），主线程只做传输。
+     *
+     * @param {{provider:string,kind?:'generate'|'edit',model:string,prompt:string,n?:number,size?:string,imageBase64?:string,imageName?:string,mimeType?:string}} call
+     */
+    async image(request, signal) {
+      if (typeof request?.provider !== 'string' || typeof request?.model !== 'string') {
+        throw Object.assign(new Error('图片请求缺少 provider 或 model'), { statusCode: 400 })
+      }
+      // 内部传输函数也叫 `call`；参数改名避免遮蔽。
+      return call('image', { call: request }, signal, undefined, 10 * 60000)
+    },
     async complete(request, onChunk) {
       const outcome = { text: '', toolCalls: [], usage: undefined, truncated: false, error: undefined }
       const started = Date.now()

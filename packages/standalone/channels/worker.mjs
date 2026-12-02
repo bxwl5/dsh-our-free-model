@@ -6,6 +6,7 @@ import {
   apply, toGenerateOptions, toResponsesGenerateOptions, normalizeReasoningEffort,
   responsesReasoningEffort, normalizeMaxTokens, responsesMaxOutputTokens, markGatewayChannel,
   collectGatewayModels, collectGatewayEffortViews, toOpenAiModels,
+  generateLoomyImage, editLoomyImage, LOOMY,
 } from './business.mjs'
 
 const cleanups = []
@@ -128,6 +129,64 @@ async function complete(request, id, signal) {
   }
 }
 
+/**
+ * 画图 / 改图（2026-12-02 方案 A）。
+ *
+ * 凭据来自账号池：按 `enabled` 顺序挑 loomy 账号，逐个试。上游对**没有生图
+ * 权益**的账号回 406，此时继续换下一个账号；全部失败才抛最后一个错误，
+ * 文案保留厂商原话（端点据此如实回 406，不伪装成功）。
+ *
+ * `credentials.resolve()` 的值可能是**多层 JSON 字符串**（历史落盘既有一层
+ * 也有两层），最多解三层。
+ */
+async function image(call_, signal) {
+  const provider = String(call_?.provider ?? '')
+  if (provider !== LOOMY.id) throw Object.assign(new Error(`图片端点目前只支持 ${LOOMY.id}`), { statusCode: 400 })
+  const pool = ctx.accountPool
+  if (!pool || typeof pool.listAllAccounts !== 'function') throw Object.assign(new Error('账号池不可用'), { statusCode: 503 })
+  const accounts = (await pool.listAllAccounts())
+    .filter(account => account.provider === LOOMY.id && account.enabled !== false)
+  if (accounts.length === 0) throw Object.assign(new Error('没有可用的 Loomy 账号'), { statusCode: 503 })
+
+  let last
+  for (const account of accounts) {
+    const resolved = await ctx.credentials.resolve(account.credentialRef)
+    let credential = resolved?.value
+    for (let i = 0; i < 3 && typeof credential === 'string'; i++) {
+      try { credential = JSON.parse(credential) } catch { break }
+    }
+    if (!credential || typeof credential.access_token !== 'string' || credential.access_token.length === 0) {
+      last = Object.assign(new Error('账号凭据缺失'), { statusCode: 401 })
+      continue
+    }
+    const options = {
+      credential, product: LOOMY,
+      model: String(call_.model ?? ''),
+      prompt: String(call_.prompt ?? ''),
+      ...typeof call_.n === 'number' ? { n: call_.n } : {},
+      ...typeof call_.size === 'string' && call_.size.length > 0 ? { size: call_.size } : {},
+      signal,
+    }
+    try {
+      if (call_.kind === 'edit') {
+        return await editLoomyImage({
+          ...options,
+          image: Buffer.from(String(call_.imageBase64 ?? ''), 'base64'),
+          ...typeof call_.imageName === 'string' ? { imageName: call_.imageName } : {},
+          ...typeof call_.mimeType === 'string' ? { mimeType: call_.mimeType } : {},
+        })
+      }
+      return await generateLoomyImage(options)
+    } catch (error) {
+      last = error
+      // 406（无生图权益）/401/403（凭据失效）都值得换号再试；其它错误直接抛。
+      if (error?.status === 406 || error?.status === 401 || error?.status === 403) continue
+      throw error
+    }
+  }
+  throw last ?? Object.assign(new Error('画图失败'), { statusCode: 502 })
+}
+
 parentPort.on('message', async message => {
   if (message.type === 'cancel') { controllers.get(message.id)?.abort(); return }
   if (message.type === 'close') {
@@ -146,6 +205,7 @@ parentPort.on('message', async message => {
     if (type === 'models') send({ type: 'result', id, value: await models() })
     else if (type === 'rpc') send({ type: 'result', id, value: await rpc(message.call, controller.signal) })
     else if (type === 'complete') { await complete(message.request, id, controller.signal); send({ type: 'result', id }) }
+    else if (type === 'image') send({ type: 'result', id, value: await image(message.call, controller.signal) })
     else throw new Error('未知渠道操作')
   } catch (error) {
     send({ type: 'error', id, message: error.message, statusCode: error.statusCode ?? error.status })
