@@ -144,8 +144,8 @@
     },
     {
       "path": "src/forward.js",
-      "size": 71656,
-      "sha256": "e988f4db6c3b681463cd243879bda983cbcc91d7333828a1e8a5db10ab883ff6"
+      "size": 71704,
+      "sha256": "0a6e6f2d69975e101613b37d818714f6b4bc8fb7675af0e9548a59abadb93b16"
     },
     {
       "path": "src/http.js",
