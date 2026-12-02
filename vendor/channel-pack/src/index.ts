@@ -92,6 +92,8 @@ import { attachDirectFetch, createDirectFetch, type SignedChannelOutlet } from '
 export { directFetch, directLane, createDirectFetch, closeDirectFetch } from './direct-fetch.js'
 // 画图 / 改图上游调用（2026-12-02 方案 A）：独立端点接出前，先让渠道包导出，
 // 供独立端 worker 与插件侧路由共用同一份实现。
+// 产品描述（apiBase 等）：独立端 worker 调图片端点时要用。
+export { LOOMY } from './loomy-product.js'
 export {
   generateLoomyImage,
   editLoomyImage,

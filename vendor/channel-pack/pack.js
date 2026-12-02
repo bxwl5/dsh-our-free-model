@@ -74732,6 +74732,7 @@ function apply(ctx, config = {}) {
 }
 export {
   Config,
+  LOOMY,
   LOOMY_IMAGE_EDITS_PATH,
   LOOMY_IMAGE_GENERATIONS_PATH,
   apply,
