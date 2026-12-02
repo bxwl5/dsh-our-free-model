@@ -32,10 +32,6 @@ import {
 } from './loomy.js'
 import { LOOMY, type LoomyProduct } from './loomy-product.js'
 import { LOOMY_SESSION_TTL_SECONDS, loginLoomyBySmsCode, sendLoomySmsCode } from './loomy-oauth.js'
-import {
-  startLoomyWechatLoginFlow,
-  type StartedLoomyWechatLoginFlow,
-} from './loomy-wechat-login.js'
 import { fetchLoomyCreditBalance, fetchLoomyCreditDetail } from './loomy-credits.js'
 import {
   claimAllLoomyOnboardingTasks,
@@ -176,51 +172,6 @@ export class LoomyAuth extends Service {
    */
   async sendSmsCode(phone: string): Promise<string> {
     return sendLoomySmsCode(phone, this.product, this.fetchImpl)
-  }
-
-  /**
-   * 启动**微信扫码**登录（推荐路径）。
-   *
-   * 起本地服务器承载弹窗页（内联二维码 + 轮询 + 首次绑手机号表单），
-   * 立即返回 `loginUrl` —— 与其余 provider 的「两步式」契约一致
-   * （`window.open` 只在用户手势窗口内有效，不能等流程跑完再返回）。
-   *
-   * ⚠️ 与官方 Electron 实现的关键差异：官方用 `BrowserWindow` 的
-   * `will-redirect` 截获微信 code，而回调页实测 404；本实现改为
-   * **长轮询**直接拿 code（见 `loomy-wechat.ts`），完全不碰回调页。
-   */
-  async startWechatLogin(): Promise<StartedLoomyWechatLoginFlow> {
-    this.active = true
-    return startLoomyWechatLoginFlow({
-      product: this.product,
-      ...this.options.fetcher === undefined ? {} : { fetcher: this.options.fetcher },
-    })
-  }
-
-  /**
-   * 把微信扫码流程的结果落盘成凭据。
-   *
-   * 与 `loginWithSmsCode` 分开：微信流程的编排（本地服务器 + 轮询 + 绑定表单）
-   * 在 `loomy-wechat-login.ts` 里，本方法只负责「写凭据 + 初始化每日额度」。
-   */
-  async persistWechatLogin(
-    login: { session: string; userid: string; phone: string; nickname?: string },
-    flowOptions: { refName?: string } = {},
-  ): Promise<LoomyLoginResult> {
-    const credential = this.buildCredential(
-      login.session, login.userid, login.phone, login.nickname,
-    )
-    const refName = flowOptions.refName ?? this.credentialRefName
-    const ref = credentialRef(refName)
-    await this.ctx.credentials.set(ref, JSON.stringify(credential))
-    this.lastRefreshError = undefined
-
-    return {
-      access: JSON.stringify(credential),
-      expires: credentialExpiresAtMs(credential) ?? 0,
-      ref,
-      refreshable: false,
-    }
   }
 
   /**

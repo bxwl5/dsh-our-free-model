@@ -42,14 +42,6 @@ import {
   toStatusEnvelope,
 } from './channel-account.js'
 import { buildChannelAccountRegistry } from './channel-accounts/index.js'
-import {
-  loomyWechatFlow,
-  forgetLoomyWechatFlow,
-  wechatQrOf,
-  wechatPollOf,
-  wechatSmsOf,
-  type LoomyWechatFlowContext,
-} from './loomy-wechat-login.js'
 import { startLoomySmsLoginFlow, type LoomySmsLoginFlow } from './loomy-sms-login.js'
 import { buddyExpiringWindowDays } from './buddy-balance-rank.js'
 import { readCredits } from './commandcode-credits.js'
@@ -1869,8 +1861,8 @@ function registerChannelPackEndpoints(
            *
            * 实测扫码链路已失效（`open.weixin.qq.com/connect/qrconnect` 在当前
            * appid 下打不开），用户明确「扫码功能失效了，不要了，只留短信登录」。
-           * 微信流程代码保留在 `loomy-wechat-login.ts`（将来恢复可切回），
-           * 但**不再接线**：这里只创建短信 flow。
+           * **微信流程代码已彻底删除**（2026-12-02，`loomy-wechat*.ts` 与相关
+           * RPC/case 一并移除），只保留短信 flow。
            *
            * ## 形状照抄 autoclaw
            *
@@ -2485,49 +2477,6 @@ function registerChannelPackEndpoints(
             },
           }
         }
-      }
-
-      // ── Loomy 卡片内嵌二维码登录（2026-11-07 用户：不再弹本地页）──
-      // flowId 由 account.create（loomy 分支）返回；qr/poll/sms 三条 RPC 由卡片驱动。
-      case 'loomy.wechatQr': {
-        const req = payload as { flowId: string }
-        const flow = loomyWechatFlow(String(req.flowId ?? ''))
-        if (flow === undefined) {
-          return { ok: false, error: { code: 'bad-request', message: '登录流程不存在或已过期，请重新点「添加账号」' } }
-        }
-        try {
-          return { ok: true, value: await wechatQrOf(flow) }
-        } catch (error: unknown) {
-          return { ok: false, error: { code: 'provider-error', message: `获取二维码失败：${error instanceof Error ? error.message : String(error)}` } }
-        }
-      }
-      case 'loomy.wechatPoll': {
-        const req = payload as { flowId: string }
-        const flow = loomyWechatFlow(String(req.flowId ?? ''))
-        if (flow === undefined) {
-          return { ok: false, error: { code: 'bad-request', message: '登录流程不存在或已过期，请重新点「添加账号」' } }
-        }
-        try {
-          const outcome = await wechatPollOf(flow)
-          if (outcome.status === 'done') forgetLoomyWechatFlow(String(req.flowId ?? ''))
-          return { ok: true, value: outcome }
-        } catch (error: unknown) {
-          return { ok: false, error: { code: 'provider-error', message: error instanceof Error ? error.message : String(error) } }
-        }
-      }
-      case 'loomy.wechatSms': {
-        const req = payload as { flowId: string; action: 'send_sms' | 'verify_sms' | 'skip'; phone?: string; code?: string }
-        const flow: LoomyWechatFlowContext | undefined = loomyWechatFlow(String(req.flowId ?? ''))
-        if (flow === undefined) {
-          return { ok: false, error: { code: 'bad-request', message: '登录流程不存在或已过期，请重新点「添加账号」' } }
-        }
-        const result = await wechatSmsOf(flow, req.action, { phone: req.phone, code: req.code })
-        if (!result.ok) {
-          // 单步失败不终止流程（验证码输错等），卡片就地提示并允许重试。
-          return { ok: false, error: { code: 'provider-error', message: result.message } }
-        }
-        if ('login' in result) forgetLoomyWechatFlow(String(req.flowId ?? ''))
-        return { ok: true, value: result }
       }
 
       case 'login.poll': {

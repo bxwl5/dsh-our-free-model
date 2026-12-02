@@ -29,6 +29,7 @@ import { writeModelCatalogClosingNew, restoreModelCatalog } from './model-catalo
 import {
   isLoomyChatModel,
   isLoomyExpired,
+  isLoomySessionInvalid,
   loomyChatHeaders,
   loomyDisplayName,
   splitLoomyRate,
@@ -54,6 +55,14 @@ export interface LoomyRemoteModel {
   id: string
   /** **已规范化**的展示名（含倍率）。 */
   name: string
+  /**
+   * 展示名尾部剥离出来的消耗倍率（如 `x3.0`）。
+   *
+   * ⚠️ 与 magpie 对齐（2026-12-02）：倍率此前只被 `splitLoomyRate` **剥掉丢弃**，
+   * 于是 DSH 只能从名字里看，拿不到结构化字段。现在单独带出，由 `listModels`
+   * 写进模型行的 `rate`。
+   */
+  rate?: string
   contextWindow: number
   supportsImage: boolean
   supportsThinking: boolean
@@ -162,6 +171,8 @@ export function parseLoomyRemoteModels(payload: unknown): LoomyRemoteModel[] {
     models.push({
       id,
       name: loomyDisplayName(rawName),
+      // 倍率从**原始名**取（loomyDisplayName 已经剥掉了，晚一步就没了）。
+      ...splitLoomyRate(rawName).rate.length > 0 ? { rate: splitLoomyRate(rawName).rate } : {},
       contextWindow: Number.isFinite(contextWindow) && contextWindow > 0 ? contextWindow : 0,
       supportsImage: readInputModalities(entry).includes('image'),
       supportsThinking: capabilities.reasoning === true,
@@ -178,9 +189,11 @@ export function parseLoomyRemoteModels(payload: unknown): LoomyRemoteModel[] {
 
 /** 兜底表条目转远端形状。 */
 function fallbackToRemote(model: LoomyFallbackModel): LoomyRemoteModel {
+  const rate = splitLoomyRate(model.name).rate
   return {
     id: model.id,
     name: model.name,
+    ...rate.length > 0 ? { rate } : {},
     contextWindow: model.contextWindow,
     // 兜底表不声明图片能力：宁可少报（用户改用文本描述），
     // 也不要报一个服务端可能不认的模态。
@@ -346,6 +359,8 @@ export class LoomyAdapter extends LlmAdapter {
       id: model.id,
       // 倍率拼进 name（不是 description）：composer 的模型切换菜单只渲染 name。
       name: model.name,
+      // 结构化倍率（与 magpie 的 `rate` 同口径）；缺失时不写该键。
+      ...model.rate === undefined ? {} : { rate: model.rate },
       inputModalities: this.inputModalitiesFor(model),
     }))
   }
@@ -561,7 +576,18 @@ export class LoomyAdapter extends LlmAdapter {
       try {
         let response = await send(credential.access_token)
         if (response.status === 401 || response.status === 403) {
-          await response.body?.cancel()
+          /**
+           * ⚠️ **只有带业务码才算登录失效**（2026-12-02 与 magpie 对齐）。
+           *
+           * Loomy 的真·失效是「HTTP 200 + `100002`」，而 401/403 也可能来自
+           * 代理、防火墙或网关拦截 —— 那种情况账号本身没坏，按 AUTH 处理会把
+           * 好账号踢下线（还要用户重新短信登录）。故先读响应体判业务码：
+           * 不带 `100002`/`020002` 一律按服务端错误（502）抛出并保留账号。
+           */
+          const errorText = await response.text().catch(() => '')
+          if (!isLoomySessionInvalid(errorText)) {
+            throw new LlmError(`loomy: ${errorDetail(errorText)}`, 'SERVER', { status: response.status })
+          }
           credential = await this.options.refresh(accountId || undefined)
             ?? await this.options.resolveCredential(options.model)
           if (credential === undefined || credential.access_token.length === 0) {

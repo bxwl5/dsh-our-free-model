@@ -225,8 +225,35 @@ export function loomyBusinessHeaders(token: string): Record<string, string> {
 export function loomyChatHeaders(token: string): Record<string, string> {
   return {
     Accept: 'text/event-stream',
-    'Content-Type': 'application/json',
+    // ⚠️ **必须带 `charset=utf-8`**（2026-12-02 与 magpie 对齐）：上游对没有
+    // charset 的 JSON body 会按 GBK 解码，中文入参/工具参数会被拆错。官方
+    // 客户端发的是 `application/json; charset=utf-8`，此处照抄而非精简。
+    'Content-Type': 'application/json; charset=utf-8',
     Authorization: `Bearer ${token}`,
     token,
   }
+}
+
+/**
+ * 判定一次 401/403 是否**真的**登录失效。
+ *
+ * ⚠️ 与 magpie 对齐（`@magpie-community/opencode-loomy-auth`）：Loomy 的
+ * 登录失效是「HTTP 200 + 业务码」，HTTP 401/403 只有在响应体带 `100002`
+ * （缺 token / 登录已失效）或 `020002`（账号域登录态）时才算失效；其余
+ * 401/403（代理、防火墙、网关拦下的请求）必须按服务端错误处理并**保留账号**，
+ * 否则一次网络抖动就能把好账号踢下线。
+ */
+export function isLoomySessionInvalid(payload: unknown): boolean {
+  let body: unknown = payload
+  if (typeof body === 'string') {
+    try {
+      body = JSON.parse(body)
+    } catch {
+      return false
+    }
+  }
+  if (typeof body !== 'object' || body === null) return false
+  const record = body as Record<string, unknown>
+  const code = record.code ?? record.error_code
+  return code === LOOMY_AUTH_ERROR_CODE || code === '020002'
 }
