@@ -166,6 +166,20 @@ export function loomyDisplayName(rawName: string): string {
  * 实测 5 个 chat 模型的 `input_modalities` 含 `image`（能看图），
  * 那是输入多模态，与「是不是生图模型」无关。
  */
+/**
+ * 是否**生图/改图**模型（上游 `type === 'image'`）。
+ *
+ * ⚠️ 与 `isLoomyChatModel` 分开：chat adapter 的 `listModels()` 只该吐 chat，
+ * 否则用户会在对话模型选择器里选到画图模型（一发就 406/参数错）。image 模型
+ * 由目录收录、供 `/images/*` 端点使用（2026-12-02 方案 A）。
+ */
+export function isLoomyImageModel(entry: unknown): boolean {
+  if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return false
+  const record = entry as Record<string, unknown>
+  const id = typeof record.id === 'string' ? record.id.trim() : ''
+  return id.length > 0 && record.type === 'image'
+}
+
 export function isLoomyChatModel(entry: unknown): boolean {
   if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return false
   const record = entry as Record<string, unknown>

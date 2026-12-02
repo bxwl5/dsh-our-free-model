@@ -47228,6 +47228,12 @@ function loomyDisplayName(rawName) {
   const { name: name2, rate } = splitLoomyRate(rawName);
   return rate.length > 0 ? `${name2} \xB7 ${rate}` : name2;
 }
+function isLoomyImageModel(entry) {
+  if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return false;
+  const record = entry;
+  const id = typeof record.id === "string" ? record.id.trim() : "";
+  return id.length > 0 && record.type === "image";
+}
 function isLoomyChatModel(entry) {
   if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return false;
   const record = entry;
@@ -47331,7 +47337,7 @@ function parseLoomyRemoteModels(payload) {
   const list = Array.isArray(payload) ? payload : typeof payload === "object" && payload !== null && Array.isArray(payload.data) ? payload.data : [];
   const models = [];
   for (const item of list) {
-    if (!isLoomyChatModel(item)) continue;
+    if (!isLoomyChatModel(item) && !isLoomyImageModel(item)) continue;
     const entry = item;
     const id = String(entry.id);
     const rawName = typeof entry.name === "string" && entry.name.length > 0 ? entry.name : id;
@@ -47341,6 +47347,7 @@ function parseLoomyRemoteModels(payload) {
     const rawDefault = entry.default_reasoning_effort;
     models.push({
       id,
+      kind: isLoomyImageModel(item) ? "image" : "chat",
       name: loomyDisplayName(rawName),
       // 倍率从**原始名**取（loomyDisplayName 已经剥掉了，晚一步就没了）。
       ...splitLoomyRate(rawName).rate.length > 0 ? { rate: splitLoomyRate(rawName).rate } : {},
@@ -47359,6 +47366,7 @@ function fallbackToRemote(model) {
   const rate = splitLoomyRate(model.name).rate;
   return {
     id: model.id,
+    kind: "chat",
     name: model.name,
     ...rate.length > 0 ? { rate } : {},
     contextWindow: model.contextWindow,
@@ -47463,7 +47471,7 @@ var LoomyAdapter = class extends LlmAdapter9 {
   }
   async listModels(_provider) {
     if (!await providerCatalogVisible(this.options.accountPool, this.product.id)) return [];
-    const all = await this.loadModels();
+    const all = (await this.loadModels()).filter((model) => model.kind !== "image");
     const disabled = this.options.accountPool?.disabledModelsFor(this.product.id);
     const listed = disabled === void 0 || disabled.size === 0 ? all : all.filter((model) => !disabled.has(model.id));
     return listed.map((model) => ({
@@ -47475,6 +47483,15 @@ var LoomyAdapter = class extends LlmAdapter9 {
       ...model.rate === void 0 ? {} : { rate: model.rate },
       inputModalities: this.inputModalitiesFor(model)
     }));
+  }
+  /**
+   * 生图/改图模型（目录里 `type === 'image'` 的条目）。
+   *
+   * 与 `listModels()` 分开：对话模型选择器不该出现画图模型，反之画图端点也不该
+   * 拿到 chat 模型。目录文件（`model-catalogs/loomy.json`）两者都存。
+   */
+  async imageModels() {
+    return (await this.loadModels()).filter((model) => model.kind === "image");
   }
   async resolveModel(provider, model, _signal) {
     const all = await this.loadModels();

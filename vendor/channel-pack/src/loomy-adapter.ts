@@ -29,6 +29,7 @@ import { writeModelCatalogClosingNew, restoreModelCatalog } from './model-catalo
 import {
   isLoomyChatModel,
   isLoomyExpired,
+  isLoomyImageModel,
   isLoomySessionInvalid,
   loomyChatHeaders,
   loomyDisplayName,
@@ -55,6 +56,8 @@ export interface LoomyRemoteModel {
   id: string
   /** **已规范化**的展示名（含倍率）。 */
   name: string
+  /** 条目种类：对话模型 / 生图模型（上游 `type`）。目录两者都收，chat 列表只吐前者。 */
+  kind?: 'chat' | 'image'
   /**
    * 展示名尾部剥离出来的消耗倍率（如 `x3.0`）。
    *
@@ -158,7 +161,7 @@ export function parseLoomyRemoteModels(payload: unknown): LoomyRemoteModel[] {
       : [])
   const models: LoomyRemoteModel[] = []
   for (const item of list) {
-    if (!isLoomyChatModel(item)) continue
+    if (!isLoomyChatModel(item) && !isLoomyImageModel(item)) continue
     const entry = item as Record<string, unknown>
     const id = String(entry.id)
     const rawName = typeof entry.name === 'string' && entry.name.length > 0 ? entry.name : id
@@ -170,6 +173,7 @@ export function parseLoomyRemoteModels(payload: unknown): LoomyRemoteModel[] {
     const rawDefault = entry.default_reasoning_effort
     models.push({
       id,
+      kind: isLoomyImageModel(item) ? 'image' : 'chat',
       name: loomyDisplayName(rawName),
       // 倍率从**原始名**取（loomyDisplayName 已经剥掉了，晚一步就没了）。
       ...splitLoomyRate(rawName).rate.length > 0 ? { rate: splitLoomyRate(rawName).rate } : {},
@@ -192,6 +196,7 @@ function fallbackToRemote(model: LoomyFallbackModel): LoomyRemoteModel {
   const rate = splitLoomyRate(model.name).rate
   return {
     id: model.id,
+    kind: 'chat',
     name: model.name,
     ...rate.length > 0 ? { rate } : {},
     contextWindow: model.contextWindow,
@@ -348,7 +353,8 @@ export class LoomyAdapter extends LlmAdapter {
     // failures，界面上反而多一条 provider 报错）。
     if (!await providerCatalogVisible(this.options.accountPool, this.product.id)) return []
 
-    const all = await this.loadModels()
+    // ⚠️ chat 列表**不含**生图模型：选进对话只会得到 406/参数错。
+    const all = (await this.loadModels()).filter((model) => model.kind !== 'image')
     const disabled = this.options.accountPool?.disabledModelsFor(this.product.id)
     const listed = disabled === undefined || disabled.size === 0
       ? all
@@ -363,6 +369,16 @@ export class LoomyAdapter extends LlmAdapter {
       ...model.rate === undefined ? {} : { rate: model.rate },
       inputModalities: this.inputModalitiesFor(model),
     }))
+  }
+
+  /**
+   * 生图/改图模型（目录里 `type === 'image'` 的条目）。
+   *
+   * 与 `listModels()` 分开：对话模型选择器不该出现画图模型，反之画图端点也不该
+   * 拿到 chat 模型。目录文件（`model-catalogs/loomy.json`）两者都存。
+   */
+  async imageModels(): Promise<readonly LoomyRemoteModel[]> {
+    return (await this.loadModels()).filter((model) => model.kind === 'image')
   }
 
   async resolveModel(provider: string, model: string, _signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
