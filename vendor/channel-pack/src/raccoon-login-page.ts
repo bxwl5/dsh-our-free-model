@@ -106,7 +106,7 @@ export async function startRaccoonLoginFlow(
     rejectResult = reject
   })
   // 先挂空处理器：这个 promise 可能在被消费前就 reject（用户极快失败/立刻关闭），
-  // 那一段窗口里 Node 会报 unhandled rejection（与 loomy-wechat-login 同因）。
+  // 那一段窗口里 Node 会报 unhandled rejection（与 loomy 短信登录同因）。
   result.catch(() => {})
 
   let settled = false
