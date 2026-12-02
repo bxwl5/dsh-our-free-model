@@ -45,6 +45,7 @@ import {
   type LoomyCredential,
 } from './loomy.js'
 import type { LoomyProduct } from './loomy-product.js'
+import { nextUtc8DayStartMs } from './model-queue.js'
 
 /** 两个积分池的明细。 */
 export interface LoomyCreditDetail {
@@ -148,8 +149,15 @@ export async function fetchLoomyCreditDetail(
   }
 }
 
-/** 构造一个资源包条目（两池各一个）。 */
-function makePackage(name: string, remaining: number): CreditPackage {
+/**
+ * 构造一个资源包条目（两池各一个）。
+ *
+ * `expiresAt`（毫秒）用于**每日赠送池**：每日积分在**北京时间零点**失效，
+ * 与 magpie 的 `runsOutAt` 同口径（2026-12-02 对齐）。宿主据此能在「余额
+ * 见底前」把每日池先花掉 —— 我们的路由排序本来就优先「有今日额度」的账号
+ * （见 `rankLoomyAccountsByBalance`），这里补上到期时间让它可被 UI/调度读到。
+ */
+function makePackage(name: string, remaining: number, expiresAt?: number): CreditPackage {
   return {
     name,
     unit: '积分',
@@ -158,8 +166,8 @@ function makePackage(name: string, remaining: number): CreditPackage {
     used: 0,
     active: true,
     cycleStartTime: '',
-    cycleEndTime: '',
-    expiredTime: '',
+    cycleEndTime: expiresAt === undefined ? '' : new Date(expiresAt).toISOString(),
+    expiredTime: expiresAt === undefined ? '' : new Date(expiresAt).toISOString(),
   }
 }
 
@@ -182,7 +190,8 @@ export async function fetchLoomyCreditBalance(
     total: detail.total,
     packages: [
       makePackage('永久积分', detail.permanent),
-      makePackage('每日赠送', detail.daily),
+      // 每日池：北京时间零点失效（跨天即清零，先花它）。
+      makePackage('每日赠送', detail.daily, nextUtc8DayStartMs()),
     ],
     // 两池都视为有效额度，没有「已失效」概念。
     expiredTotal: 0,

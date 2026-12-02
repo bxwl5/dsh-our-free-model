@@ -51724,7 +51724,7 @@ async function fetchLoomyCreditDetail(credential, product, fetcher = fetch) {
     dailyCycleDate: typeof result.data?.dailyCycleDate === "string" ? result.data.dailyCycleDate : void 0
   };
 }
-function makePackage(name2, remaining) {
+function makePackage(name2, remaining, expiresAt) {
   return {
     name: name2,
     unit: "\u79EF\u5206",
@@ -51733,8 +51733,8 @@ function makePackage(name2, remaining) {
     used: 0,
     active: true,
     cycleStartTime: "",
-    cycleEndTime: "",
-    expiredTime: ""
+    cycleEndTime: expiresAt === void 0 ? "" : new Date(expiresAt).toISOString(),
+    expiredTime: expiresAt === void 0 ? "" : new Date(expiresAt).toISOString()
   };
 }
 async function fetchLoomyCreditBalance(credential, product, fetcher = fetch) {
@@ -51744,7 +51744,8 @@ async function fetchLoomyCreditBalance(credential, product, fetcher = fetch) {
     total: detail.total,
     packages: [
       makePackage("\u6C38\u4E45\u79EF\u5206", detail.permanent),
-      makePackage("\u6BCF\u65E5\u8D60\u9001", detail.daily)
+      // 每日池：北京时间零点失效（跨天即清零，先花它）。
+      makePackage("\u6BCF\u65E5\u8D60\u9001", detail.daily, nextUtc8DayStartMs())
     ],
     // 两池都视为有效额度，没有「已失效」概念。
     expiredTotal: 0
