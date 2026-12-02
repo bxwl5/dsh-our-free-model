@@ -14,6 +14,22 @@ if (source.split(api).length !== 2) throw new Error('共享页面 API 位置改�
 source = source.replace(api, "return '/api/management'")
 // 原页面 POST 空 body；独立管理接口要求 JSON 对象。
 replaceOnce("...body === undefined ? {} : { body: JSON.stringify(body) },", "body: JSON.stringify(body ?? {}),")
+/**
+ * 内嵌短信登录（AutoClaw / Loomy）改走管理面。
+ *
+ * 插件端那两条 `/api/channel-pack/login/<provider>/send|verify` 是
+ * `connection.fetch.register` 挂出来的，**独立端没有**：面板带 cookie 打过去
+ * 落到推理网关鉴权层（401 missing or invalid API key），带 API Key 打过去是
+ * 404 no route —— 表现就是「发送验证码」永远收不到短信。
+ *
+ * 独立端为此在 `management.mjs` 补了同形的
+ * `POST /api/management/channel-login/<provider>/send|verify`（面板会话鉴权，
+ * 内部转 `login.sms.send` / `login.sms.verify` RPC，与插件端共用同一份 flow）。
+ * 这里只把页面上写死的前缀换过去，请求体与返回形状完全一致
+ * （`{phone}` / `{code}` → `{ok, message}`），页面逻辑一行都不改。
+ */
+replaceOnce("'/api/channel-pack/login/loomy' : '/api/channel-pack/login/autoclaw'",
+  "'/api/management/channel-login/loomy' : '/api/management/channel-login/autoclaw'")
 // PageHero 主文件已直接传 {title, sub}（2026-11-01 修复台账页空标题），
 // 这里不再需要 replaceOnce 补丁。
 // 独立端把「页面永远拿不到明文」换成「导出备份包含凭据」的如实说明：

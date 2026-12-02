@@ -455,6 +455,54 @@ export function createManagement({
         try { json(res, 200, await channels.rpc(body, controller.signal)) }
         finally { res.removeListener('close', abort) }
       }
+    } else if (method === 'POST' && pathname.startsWith(`${PREFIX}/channel-login/`) && channels) {
+      /**
+       * 内嵌短信登录（AutoClaw / Loomy）的发码与验证 —— **独立端专用**。
+       *
+       * ## 为什么需要这一条
+       *
+       * 插件端由 `connection.fetch.register` 挂出
+       * `POST /api/channel-pack/login/<provider>/send|verify`，面板卡片直接
+       * 打这两条；独立端（Docker）的 HTTP 面**并没有挂它们**：实测带面板
+       * cookie 打过去是 `401 missing or invalid API key`（落到了推理网关的
+       * 鉴权层），带 API Key 打过去是 `404 no route for POST …` —— 于是面板
+       * 上「发送验证码」永远发不出去，用户看到的就是「收不到短信」。
+       *
+       * `login.sms.send` / `login.sms.verify` 这两个 RPC 本来就是为此加的
+       * （见 channel-pack-rpc.ts 同名 case 的注释），独立端 `channels.rpc`
+       * 完全可用。这里只是把它包成和插件端**同形的** HTTP 端点：同一份
+       * `embeddedLoginFlows`、同一套 `sendCode` / `verify` 判据，不另写实现。
+       *
+       * 鉴权沿用面板会话（上面已 `authenticated()`），不再走 API Key ——
+       * 浏览器只有 cookie，没有 key。
+       */
+      const parts = pathname.split('/')
+      const provider = parts[4] ?? ''
+      const action = parts[5] ?? ''
+      if ((provider !== 'autoclaw' && provider !== 'loomy') || (action !== 'send' && action !== 'verify')) {
+        json(res, 404, { ok: false, message: '未知的短信登录端点' })
+        return
+      }
+      const flowId = new URL(req.url ?? '/', 'http://localhost').searchParams.get('flow') ?? ''
+      const body = await readBody(req, 64 * 1024)
+      const controller = new AbortController()
+      const abort = () => controller.abort()
+      res.once('close', abort)
+      try {
+        const result = await channels.rpc({
+          method: action === 'send' ? 'login.sms.send' : 'login.sms.verify',
+          payload: {
+            provider,
+            flowId,
+            ...(action === 'send'
+              ? { phone: typeof body.phone === 'string' ? body.phone : '' }
+              : { code: typeof body.code === 'string' ? body.code : '' }),
+          },
+        }, controller.signal)
+        // RPC 外层 `{ ok, value | error }`，面板读的是 `{ ok, message }`。
+        if (result?.ok === false) json(res, 200, { ok: false, message: result.error?.message ?? '登录失败' })
+        else json(res, 200, result?.value ?? { ok: false, message: '登录未返回结果' })
+      } finally { res.removeListener('close', abort) }
     } else if (method === 'POST' && pathname === `${PREFIX}/settings`) {
       const patch = validateSettings(await readBody(req))
       persist(patch)
