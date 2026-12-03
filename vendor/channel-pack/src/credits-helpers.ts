@@ -72,6 +72,17 @@ export interface CreditsEndpointDeps<
     credential: TCredential,
     product: TProduct,
   ) => Promise<{ balance: CreditBalance | null; error?: string; extra?: RpcCreditsBalanceExtra }>
+  /**
+   * **跳过今天已经有结论的账号**（用户 2026-12-04：「每次运行，不签到已经签到
+   * 成功、领取成功、今日已经签到、今日已经续期的账号」）。
+   *
+   * 返回 `true` 的账号**不发任何上游请求**，直接记一条 `already-claimed`
+   * （明细表照常出现该账号，用户能看到「今天已经处理过」）。
+   *
+   * ⚠️ 只由自动签到那类「周期性重复执行」的调用方传（`skipSettled: true`）。
+   *   用户手动点「一键领取」不传 —— 那是显式操作，应当如实重新问一次上游。
+   */
+  skipIfSettled?: (entry: ProviderAccountEntry) => boolean
   /** 单账号异常时的告警出口（不参与控制流）。 */
   warn?: (message: string) => void
   /**
@@ -236,6 +247,17 @@ export async function collectClaimResults<TCredential = BuddyCredential, TProduc
   const outcomes: ClaimOutcome[] = []
   for (const entry of accounts) {
     let outcome: ClaimOutcome
+    // ★ 今日已有结论的账号：不发上游请求，直接记一条 already-claimed。
+    //   判据由调用方注入（`skipIfSettled`），本函数不认识「签到账本」。
+    if (deps.skipIfSettled?.(entry) === true) {
+      outcomes.push({ kind: 'already-claimed', message: '今日已领取（跳过重复请求）' })
+      results.push({
+        accountId: entry.id,
+        nickname: entry.nickname,
+        outcome: { kind: 'already-claimed', message: '今日已领取（跳过重复请求）' },
+      })
+      continue
+    }
     try {
       const resolved = await deps.resolve(credentialRef(entry.credentialRef))
       if (resolved === undefined) {

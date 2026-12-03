@@ -844,7 +844,10 @@ function registerChannelPackEndpoints(
       return [...new Set(accounts.map((entry) => entry.provider))].sort()
     },
     claim: (provider) =>
-      handleMethod('credits.claimAll', { provider }) as Promise<BadgeRpcResult<RpcCreditsClaimAllResponse>>,
+      // ⚠️ `skipSettled: true`：自动签到是**周期性重复执行**（每 6 小时一轮），
+      // 今天已经领到 / 已领 / 已续期的账号不该被再打一次上游（用户 2026-12-04 要求）。
+      // 手动「一键领取」不传该字段，仍如实重问上游。
+      handleMethod('credits.claimAll', { provider, skipSettled: true }) as Promise<BadgeRpcResult<RpcCreditsClaimAllResponse>>,
     warn: (message) => ctx.logger?.warn?.(message),
   })
   // 启动时排定一轮（延迟 30s；内部自己判开关与「今天是否已跑」）。
@@ -2916,6 +2919,19 @@ function registerChannelPackEndpoints(
       case 'credits.claimAll': {
         const req = payload as RpcCreditsClaimAllRequest
         const accounts = await pool.listAccounts(req.provider)
+        /**
+         * **跳过今天已有结论的账号**（只有自动签到的周期轮会传 `skipSettled`）。
+         *
+         * 判据来自签到账本的逐账号明细（`autoCheckin.settledAccountIds`）：
+         * `claimed` / `already-claimed` / `extended` 三类都算「今天处理过了」。
+         * 被跳过的账号**不发上游请求**，但仍会出现在明细表里（记 already-claimed）。
+         */
+        const settledAccounts = req.skipSettled === true
+          ? autoCheckin.settledAccountIds(req.provider)
+          : undefined
+        const claimSkipDeps = settledAccounts === undefined || settledAccounts.size === 0
+          ? {}
+          : { skipIfSettled: (entry: { id: string }) => settledAccounts.has(entry.id) }
         const migratedClaim = accountsRegistry.get(req.provider)?.claim
         if (migratedClaim !== undefined) {
           return await migratedClaim(makeCreditsEnv(req, accounts, codeartsFetcher, signal))
@@ -2929,6 +2945,7 @@ function registerChannelPackEndpoints(
           const { claimAutoclawDailyCheckin } = await import('./autoclaw-sms.js')
           const { AUTOCLAW: AUTOCLAW_PRODUCT } = await import('./autoclaw-product.js')
           const value = await collectClaimResults<AutoClawCredential, typeof AUTOCLAW_PRODUCT>(accounts, AUTOCLAW_PRODUCT, {
+            ...claimSkipDeps,
             fetcher: codeartsFetcher,
             resolve: (ref) => ctx.credentials.resolve(ref),
             claim: async (credential) => {
@@ -2966,6 +2983,7 @@ function registerChannelPackEndpoints(
           const { claimBonus } = await import('./officeace.js')
           const { OFFICEACE } = await import('./officeace-product.js')
           const value = await collectClaimResults<OfficeAceCredential, typeof OFFICEACE>(accounts, OFFICEACE, {
+            ...claimSkipDeps,
             fetcher: codeartsFetcher,
             resolve: (ref) => ctx.credentials.resolve(ref),
             claim: async (credential) => {
@@ -2997,6 +3015,7 @@ function registerChannelPackEndpoints(
           // ⚠️ Qoder 的幂等判据是响应体的 `replayed:true`（重复领取同样返回
           // HTTP 200），已在 claimQoderCampaign 内部处理。
           const value = await collectClaimResults<QoderCredential, undefined>(accounts, undefined, {
+            ...claimSkipDeps,
             resolve: (ref) => ctx.credentials.resolve(ref),
             claim: (credential) => claimQoderDailyCheckin(credential, product),
             precheckStatus: false,
@@ -3010,6 +3029,7 @@ function registerChannelPackEndpoints(
           // 故 precheckStatus: false 跳过外部那次 CodeBuddy 式的状态查询 ——
           // 用 fetchCheckinStatus 打华为端点既发错请求又必然失败。
           const value = await collectClaimResults<CodeArtsCredential, undefined>(accounts, undefined, {
+            ...claimSkipDeps,
             resolve: (ref) => ctx.credentials.resolve(ref),
             claim: (credential) => claimCodeArtsDailyCheckin(credential, codeartsFetcher),
             precheckStatus: false,
@@ -3019,6 +3039,7 @@ function registerChannelPackEndpoints(
         }
         if (req.provider === TRAE.id) {
           const value = await collectClaimResults<TraeCredential, undefined>(accounts, undefined, {
+            ...claimSkipDeps,
             resolve: (ref) => ctx.credentials.resolve(ref),
             // ⚠️ **必须开启状态预检**（`precheckStatus` 默认为 true，不要传 false）。
             //
@@ -3112,6 +3133,7 @@ function registerChannelPackEndpoints(
            * 不再静默降级（参照 autoclaw / officeace 分支的同款传法）。
            */
           const value = await collectClaimResults<RaccoonCredential, undefined>(accounts, undefined, {
+            ...claimSkipDeps,
             resolve: (ref) => ctx.credentials.resolve(ref),
             // 领取流程自带幂等判断（账单里的 expire_at），外部预检会打错端点。
             precheckStatus: false,
@@ -3130,6 +3152,7 @@ function registerChannelPackEndpoints(
           // 预检能靠 `todayCheckedIn` 先挡住，避免把「今天已领」报成「+积分」。
           // 反之传 false 会让已签到账号走到 claim 请求（多发一次 POST）。
           const value = await collectClaimResults<MinimaxCredential, undefined>(accounts, undefined, {
+            ...claimSkipDeps,
             resolve: (ref) => ctx.credentials.resolve(ref),
             fetchStatus: (credential) => fetchMinimaxSigninStatus(credential),
             claim: (credential) => claimMinimaxDailyCheckin(credential),
@@ -3209,6 +3232,7 @@ function registerChannelPackEndpoints(
           return { ok: false, error: { code: 'bad-request', message: `unsupported provider: ${req.provider}` } }
         }
         const value = await collectClaimResults(accounts, product, {
+            ...claimSkipDeps,
           resolve: (ref) => ctx.credentials.resolve(ref),
           warn: (msg) => ctx.logger?.warn?.(msg),
         })

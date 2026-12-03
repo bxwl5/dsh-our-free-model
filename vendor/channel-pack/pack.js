@@ -59206,6 +59206,15 @@ async function collectClaimResults(accounts, product, deps) {
   const outcomes = [];
   for (const entry of accounts) {
     let outcome;
+    if (deps.skipIfSettled?.(entry) === true) {
+      outcomes.push({ kind: "already-claimed", message: "\u4ECA\u65E5\u5DF2\u9886\u53D6\uFF08\u8DF3\u8FC7\u91CD\u590D\u8BF7\u6C42\uFF09" });
+      results.push({
+        accountId: entry.id,
+        nickname: entry.nickname,
+        outcome: { kind: "already-claimed", message: "\u4ECA\u65E5\u5DF2\u9886\u53D6\uFF08\u8DF3\u8FC7\u91CD\u590D\u8BF7\u6C42\uFF09" }
+      });
+      continue;
+    }
     try {
       const resolved = await deps.resolve(credentialRef10(entry.credentialRef));
       if (resolved === void 0) {
@@ -64440,6 +64449,8 @@ var AUTO_CHECKIN_DELAY_MS = 3e4;
 var AUTO_CHECKIN_MAX_ATTEMPTS_PER_DAY = 3;
 var AUTO_CHECKIN_MIN_RETRY_MS = 30 * 6e4;
 var AUTO_CHECKIN_STALE_RETRY_MS = 30 * 6e4;
+var AUTO_CHECKIN_PERIODIC_INTERVAL_MS = 6 * 36e5;
+var AUTO_CHECKIN_PERIODIC_EXEMPT_PROVIDERS = ["qoder", "qodercn", "zcode"];
 var AUTO_CHECKIN_REFRESH_HOUR_UTC8 = 10;
 var ZCODE_CHECKIN_OPEN_HOUR_UTC8 = 19;
 var ZCODE_CHECKIN_OPEN_MINUTE_UTC8 = 0;
@@ -64495,6 +64506,9 @@ function nextAttemptAt(entry, nowMs = Date.now(), provider) {
     return nowMs < boundary ? boundary : last + AUTO_CHECKIN_STALE_RETRY_MS;
   }
   return last + AUTO_CHECKIN_MIN_RETRY_MS;
+}
+function periodicProviderFilter(providers) {
+  return providers.filter((provider) => !AUTO_CHECKIN_PERIODIC_EXEMPT_PROVIDERS.includes(provider));
 }
 function providerNeedsRun(entry, nowMs = Date.now(), provider) {
   const at = nextAttemptAt(entry, nowMs, provider);
@@ -64704,6 +64718,7 @@ function createAutoCheckin(deps) {
   let pending = null;
   let followUp = null;
   let windowTimer = null;
+  let periodic = null;
   const today = () => utc8DateString(now());
   function state() {
     return {
@@ -64969,7 +64984,19 @@ function createAutoCheckin(deps) {
       `[channel-pack] \u81EA\u52A8\u7B7E\u5230\uFF1Azcode \u7B7E\u5230\u7A97\u53E3\u5C06\u4E8E ${Math.round(ms / 6e4)} \u5206\u949F\u540E\u6253\u5F00\uFF0C\u5DF2\u6392\u5B9A\u5230\u70B9\u81EA\u52A8\u8DD1`
     );
   }
-  function runIfDue() {
+  const periodicFilter = periodicProviderFilter;
+  function armPeriodic() {
+    if (!doc.enabled || periodic !== null) return;
+    const fire = () => {
+      periodic = null;
+      if (!doc.enabled) return;
+      armPeriodic();
+      deps.warn?.(`[channel-pack] \u81EA\u52A8\u7B7E\u5230\uFF1A\u5468\u671F\u5524\u9192\uFF08\u6BCF ${Math.round(AUTO_CHECKIN_PERIODIC_INTERVAL_MS / 36e5)} \u5C0F\u65F6\uFF09\uFF0C\u8DF3\u8FC7 qoder / qodercn / zcode`);
+      void runIfDue(periodicFilter);
+    };
+    periodic = (deps.schedule ?? defaultSchedule)(fire, AUTO_CHECKIN_PERIODIC_INTERVAL_MS);
+  }
+  function runIfDue(restrict) {
     if (inflight !== null) return inflight;
     if (!doc.enabled) return Promise.resolve();
     const todayEntries = Object.values(doc.providers).filter((entry) => entry.day === today());
@@ -64977,7 +65004,8 @@ function createAutoCheckin(deps) {
     const task = (async () => {
       let providerIds = [];
       try {
-        providerIds = [...new Set(await deps.listProviderIds())].sort();
+        const listed = [...new Set(await deps.listProviderIds())].sort();
+        providerIds = restrict === void 0 ? listed : [...restrict(listed)];
       } catch (error) {
         deps.warn?.(`[channel-pack] \u81EA\u52A8\u7B7E\u5230\uFF1A\u8BFB\u53D6\u8D26\u53F7\u6C60\u5931\u8D25\uFF0C\u672C\u6B21\u8DF3\u8FC7: ${String(error)}`);
         return;
@@ -65014,12 +65042,15 @@ function createAutoCheckin(deps) {
         followUp = null;
         windowTimer?.cancel();
         windowTimer = null;
+        periodic?.cancel();
+        periodic = null;
       }
       if (enabled) void runIfDue();
       return state();
     },
     start() {
       if (pending !== null) return;
+      armPeriodic();
       const ms = deps.delayMs ?? autoCheckinDelayMs();
       const fire = () => {
         pending = null;
@@ -65032,6 +65063,18 @@ function createAutoCheckin(deps) {
       pending = (deps.schedule ?? defaultSchedule)(fire, ms);
     },
     runIfDue,
+    settledAccountIds(provider) {
+      const day2 = checkinDayString(provider, now());
+      const settled = /* @__PURE__ */ new Set();
+      for (const row of doc.results) {
+        if (row.provider !== provider) continue;
+        if ((row.day ?? doc.resultsDay) !== day2) continue;
+        if (row.outcome === "claimed" || row.outcome === "already-claimed" || row.outcome === "extended") {
+          settled.add(row.accountId);
+        }
+      }
+      return settled;
+    },
     async recordClaimResult(provider, value) {
       if (value === void 0) return;
       const day2 = checkinDayString(provider, now());
@@ -65103,6 +65146,8 @@ function createAutoCheckin(deps) {
       followUp = null;
       windowTimer?.cancel();
       windowTimer = null;
+      periodic?.cancel();
+      periodic = null;
     }
   };
 }
@@ -65278,7 +65323,12 @@ function registerChannelPackEndpoints(ctx, pool, codearts, buddy, workbuddy, qod
       const accounts = await pool.listAllAccounts();
       return [...new Set(accounts.map((entry) => entry.provider))].sort();
     },
-    claim: (provider) => handleMethod("credits.claimAll", { provider }),
+    claim: (provider) => (
+      // ⚠️ `skipSettled: true`：自动签到是**周期性重复执行**（每 6 小时一轮），
+      // 今天已经领到 / 已领 / 已续期的账号不该被再打一次上游（用户 2026-12-04 要求）。
+      // 手动「一键领取」不传该字段，仍如实重问上游。
+      handleMethod("credits.claimAll", { provider, skipSettled: true })
+    ),
     warn: (message2) => ctx.logger?.warn?.(message2)
   });
   autoCheckin.start();
@@ -66696,6 +66746,8 @@ function registerChannelPackEndpoints(ctx, pool, codearts, buddy, workbuddy, qod
       case "credits.claimAll": {
         const req = payload;
         const accounts = await pool.listAccounts(req.provider);
+        const settledAccounts = req.skipSettled === true ? autoCheckin.settledAccountIds(req.provider) : void 0;
+        const claimSkipDeps = settledAccounts === void 0 || settledAccounts.size === 0 ? {} : { skipIfSettled: (entry) => settledAccounts.has(entry.id) };
         const migratedClaim = accountsRegistry.get(req.provider)?.claim;
         if (migratedClaim !== void 0) {
           return await migratedClaim(makeCreditsEnv(req, accounts, codeartsFetcher, signal));
@@ -66704,6 +66756,7 @@ function registerChannelPackEndpoints(ctx, pool, codearts, buddy, workbuddy, qod
           const { claimAutoclawDailyCheckin: claimAutoclawDailyCheckin2 } = await Promise.resolve().then(() => (init_autoclaw_sms(), autoclaw_sms_exports));
           const { AUTOCLAW: AUTOCLAW_PRODUCT } = await Promise.resolve().then(() => (init_autoclaw_product(), autoclaw_product_exports));
           const value2 = await collectClaimResults(accounts, AUTOCLAW_PRODUCT, {
+            ...claimSkipDeps,
             fetcher: codeartsFetcher,
             resolve: (ref) => ctx.credentials.resolve(ref),
             claim: async (credential) => {
@@ -66723,6 +66776,7 @@ function registerChannelPackEndpoints(ctx, pool, codearts, buddy, workbuddy, qod
           const { claimBonus: claimBonus2 } = await Promise.resolve().then(() => (init_officeace(), officeace_exports));
           const { OFFICEACE: OFFICEACE2 } = await Promise.resolve().then(() => (init_officeace_product(), officeace_product_exports));
           const value2 = await collectClaimResults(accounts, OFFICEACE2, {
+            ...claimSkipDeps,
             fetcher: codeartsFetcher,
             resolve: (ref) => ctx.credentials.resolve(ref),
             claim: async (credential) => {
@@ -66737,6 +66791,7 @@ function registerChannelPackEndpoints(ctx, pool, codearts, buddy, workbuddy, qod
         if (isQoderFamily(req.provider)) {
           const { product: product2 } = requireQoderFamily(req.provider);
           const value2 = await collectClaimResults(accounts, void 0, {
+            ...claimSkipDeps,
             resolve: (ref) => ctx.credentials.resolve(ref),
             claim: (credential) => claimQoderDailyCheckin(credential, product2),
             precheckStatus: false,
@@ -66746,6 +66801,7 @@ function registerChannelPackEndpoints(ctx, pool, codearts, buddy, workbuddy, qod
         }
         if (req.provider === "codearts") {
           const value2 = await collectClaimResults(accounts, void 0, {
+            ...claimSkipDeps,
             resolve: (ref) => ctx.credentials.resolve(ref),
             claim: (credential) => claimCodeArtsDailyCheckin(credential, codeartsFetcher),
             precheckStatus: false,
@@ -66755,6 +66811,7 @@ function registerChannelPackEndpoints(ctx, pool, codearts, buddy, workbuddy, qod
         }
         if (req.provider === TRAE.id) {
           const value2 = await collectClaimResults(accounts, void 0, {
+            ...claimSkipDeps,
             resolve: (ref) => ctx.credentials.resolve(ref),
             // ⚠️ **必须开启状态预检**（`precheckStatus` 默认为 true，不要传 false）。
             //
@@ -66794,6 +66851,7 @@ function registerChannelPackEndpoints(ctx, pool, codearts, buddy, workbuddy, qod
         }
         if (req.provider === RACCOON.id) {
           const value2 = await collectClaimResults(accounts, void 0, {
+            ...claimSkipDeps,
             resolve: (ref) => ctx.credentials.resolve(ref),
             // 领取流程自带幂等判断（账单里的 expire_at），外部预检会打错端点。
             precheckStatus: false,
@@ -66804,6 +66862,7 @@ function registerChannelPackEndpoints(ctx, pool, codearts, buddy, workbuddy, qod
         }
         if (req.provider === MINIMAX.id) {
           const value2 = await collectClaimResults(accounts, void 0, {
+            ...claimSkipDeps,
             resolve: (ref) => ctx.credentials.resolve(ref),
             fetchStatus: (credential) => fetchMinimaxSigninStatus(credential),
             claim: (credential) => claimMinimaxDailyCheckin(credential),
@@ -66854,6 +66913,7 @@ function registerChannelPackEndpoints(ctx, pool, codearts, buddy, workbuddy, qod
           return { ok: false, error: { code: "bad-request", message: `unsupported provider: ${req.provider}` } };
         }
         const value = await collectClaimResults(accounts, product, {
+          ...claimSkipDeps,
           resolve: (ref) => ctx.credentials.resolve(ref),
           warn: (msg) => ctx.logger?.warn?.(msg)
         });

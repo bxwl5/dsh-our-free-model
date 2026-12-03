@@ -514,6 +514,35 @@ export const AUTO_CHECKIN_MIN_RETRY_MS = 30 * 60_000
 export const AUTO_CHECKIN_STALE_RETRY_MS = 30 * 60_000
 
 /**
+ * **周期唤醒**间隔（用户 2026-12-04 要求「不止一轮，每 6 小时跑一次」）。
+ *
+ * ## 为什么必须有（真实缺口）
+ *
+ * 旧实现的唯一入口是 `start()`：**进程启动 +30 秒**跑一轮，之后只剩「当日补跑」
+ * 与 zcode 窗口唤醒。于是常驻的 Docker 容器（`--restart unless-stopped`，几天
+ * 不重启）**第二天、第三天都不会再自动签到** —— 实测 2026-12-03/04 的容器账本
+ * 停在 `2026-12-03`，零点后零日志；桌面端因为每天重启 DSH 才没暴露。
+ *
+ * `runIfDue()` 本身是**幂等**的（按账本判「今天这个渠道要不要跑」），所以周期
+ * 唤醒只是把它再问一遍：跨日后账本 `day` 变了自然重跑，失败渠道也能被顺带补救。
+ */
+export const AUTO_CHECKIN_PERIODIC_INTERVAL_MS = 6 * 3_600_000
+
+/**
+ * 周期唤醒时**跳过**的渠道（用户 2026-12-04 点名：「忽略有单独定时器的，
+ * 如 qoder / qodercn / zcode」）。
+ *
+ * - Qoder 家族（含中国版）：上游活动按 **10:00（UTC+8）** 刷新，本模块已有
+ *   「等到当日刷新时刻再问」的专门判据（`nextAttemptAt` 的 stale 分支），
+ *   按 6 小时硬跑只会白打上游（刷新前几轮看到的都是上一轮痕迹）；
+ * - ZCode：有 **19:00–09:00 窗口** 与 09:00 token 清零的独立节奏，走
+ *   `scheduleWindowWake` 的窗口唤醒，不该被周期唤醒提前叫醒。
+ *
+ * ⚠️ 只影响**周期唤醒**：`start()` 那次与「当日补跑」仍按原逻辑覆盖全部渠道。
+ */
+export const AUTO_CHECKIN_PERIODIC_EXEMPT_PROVIDERS: readonly string[] = ['qoder', 'qodercn', 'zcode']
+
+/**
  * 「日刷新时刻」（UTC+8 的小时）：渠道报「这不是今天的轮次」时，最早什么时候
  * 再问一次。
  *
@@ -756,6 +785,16 @@ export function nextAttemptAt(
     return nowMs < boundary ? boundary : last + AUTO_CHECKIN_STALE_RETRY_MS
   }
   return last + AUTO_CHECKIN_MIN_RETRY_MS
+}
+
+/**
+ * 周期唤醒的渠道过滤（导出供单测直接验证，不必真的等 6 小时）。
+ *
+ * 判据见 {@link AUTO_CHECKIN_PERIODIC_EXEMPT_PROVIDERS}：带独立节奏的渠道
+ * （Qoder 家族 10:00 刷新、ZCode 19:00 窗口）不参与 6 小时周期唤醒。
+ */
+export function periodicProviderFilter(providers: readonly string[]): readonly string[] {
+  return providers.filter((provider) => !AUTO_CHECKIN_PERIODIC_EXEMPT_PROVIDERS.includes(provider))
 }
 
 /** 这个渠道现在该不该跑（`nextAttemptAt` 的可读封装）。 */
@@ -1384,6 +1423,18 @@ export interface AutoCheckin {
    * 「今日领取」不该包含昨天的记录。
    */
   recordClaimResult(provider: string, value: RpcCreditsClaimAllResponse | undefined): Promise<void>
+  /**
+   * 今天**已处理过**的账号 id（用户 2026-12-04：「每次运行，不签到已经签到成功、
+   * 领取成功、今日已经签到、今日已经续期的账号」）。
+   *
+   * 数据源就是 `doc.results`（逐账号明细，手动与自动共用的那张表）—— 不再另立
+   * 一份状态：表里有的行就是「今天已经有结论」的账号。
+   *
+   * 收录三种**确定性成功**的结局：`claimed`（领到新额度）、`already-claimed`
+   * （今天早先领过）、`extended`（今天已续期）。`failed` / `inactive` 不在其中
+   * —— 那些账号还需要重试。
+   */
+  settledAccountIds(provider: string): ReadonlySet<string>
   /** 取消尚未执行的延迟任务（不打断已开始的一轮）。 */
   stop(): void
 }
@@ -1416,6 +1467,17 @@ export function createAutoCheckin(deps: AutoCheckinDeps): AutoCheckin {
    * 三个槽互不复用：共用会让「已排定」的判断互相吞掉（见 {@link followUp} 的说明）。
    */
   let windowTimer: { cancel(): void } | null = null
+
+  /**
+   * **周期唤醒**槽：每 {@link AUTO_CHECKIN_PERIODIC_INTERVAL_MS}（6 小时）再问一次
+   * 「今天还有没有要跑的渠道」。
+   *
+   * ⚠️ 与另外三个槽互不复用：它是**固定周期**（不依赖账本里有没有 pending），
+   * 恰恰负责「账本今天全有结论 ⇒ 没有补跑可排」那种跨天场景 —— 那正是旧实现的
+   * 缺口（常驻容器第二天不签到）。每次 fire 后重新排下一枪，`stop()` /
+   * `setEnabled(false)` 一并取消。
+   */
+  let periodic: { cancel(): void } | null = null
 
   const today = (): string => utc8DateString(now())
 
@@ -1813,7 +1875,33 @@ export function createAutoCheckin(deps: AutoCheckinDeps): AutoCheckin {
     )
   }
 
-  function runIfDue(): Promise<void> {
+  /** 周期唤醒时剔除「有单独定时器」的渠道（见 {@link AUTO_CHECKIN_PERIODIC_EXEMPT_PROVIDERS}）。 */
+  const periodicFilter = periodicProviderFilter
+
+  /**
+   * 排下一枪**周期唤醒**（6 小时）。
+   *
+   * ⚠️ 固定周期而不是「跑完再等 6 小时」：一轮串行打十几个上游可能很久，
+   *    用固定节奏才不会把周期越拖越歪；`runIfDue` 自己有在飞去重，重叠无害。
+   */
+  function armPeriodic(): void {
+    if (!doc.enabled || periodic !== null) return
+    const fire = (): void => {
+      periodic = null
+      if (!doc.enabled) return
+      // 先排下一枪，再去跑；跑的过程中被 `setEnabled(false)` 关掉会取消它。
+      armPeriodic()
+      deps.warn?.(`[channel-pack] 自动签到：周期唤醒（每 ${Math.round(AUTO_CHECKIN_PERIODIC_INTERVAL_MS / 3_600_000)} 小时），跳过 qoder / qodercn / zcode`)
+      void runIfDue(periodicFilter)
+    }
+    periodic = (deps.schedule ?? defaultSchedule)(fire, AUTO_CHECKIN_PERIODIC_INTERVAL_MS)
+  }
+
+  /**
+   * @param restrict 可选：在拉到的渠道列表上再过滤一次（周期唤醒用它剔除
+   *   「有单独定时器」的渠道，见 {@link AUTO_CHECKIN_PERIODIC_EXEMPT_PROVIDERS}）。
+   */
+  function runIfDue(restrict?: (providers: readonly string[]) => readonly string[]): Promise<void> {
     if (inflight !== null) return inflight
     if (!doc.enabled) return Promise.resolve()
     // ★ 判据换成 per-provider（2026-10-26）：只有**所有**渠道今天都已有结论
@@ -1830,7 +1918,8 @@ export function createAutoCheckin(deps: AutoCheckinDeps): AutoCheckin {
     const task = (async () => {
       let providerIds: string[] = []
       try {
-        providerIds = [...new Set(await deps.listProviderIds())].sort()
+        const listed = [...new Set(await deps.listProviderIds())].sort()
+        providerIds = restrict === undefined ? listed : [...restrict(listed)]
       } catch (error) {
         deps.warn?.(`[channel-pack] 自动签到：读取账号池失败，本次跳过: ${String(error)}`)
         return
@@ -1878,6 +1967,8 @@ export function createAutoCheckin(deps: AutoCheckinDeps): AutoCheckin {
         followUp = null
         windowTimer?.cancel()
         windowTimer = null
+        periodic?.cancel()
+        periodic = null
       }
       // 打开开关时立刻尝试一轮（今天已跑过则由 runIfDue 内部拦住）。
       // ⚠️ 不 await：一轮要串行打十几个上游，让按钮等它会让界面像卡死；
@@ -1887,6 +1978,9 @@ export function createAutoCheckin(deps: AutoCheckinDeps): AutoCheckin {
     },
     start() {
       if (pending !== null) return
+      // ★ 周期唤醒：与启动那一枪**并存**（用户 2026-12-04：「不止运行 1 轮，
+      // 每 6 小时运行一次」）。常驻容器靠它跨天自动补签。
+      armPeriodic()
       const ms = deps.delayMs ?? autoCheckinDelayMs()
       const fire = (): void => {
         pending = null
@@ -1900,6 +1994,19 @@ export function createAutoCheckin(deps: AutoCheckinDeps): AutoCheckin {
       pending = (deps.schedule ?? defaultSchedule)(fire, ms)
     },
     runIfDue,
+    settledAccountIds(provider) {
+      // 日界与自动那边同源（zcode 09:00，其余 00:00）。
+      const day = checkinDayString(provider, now())
+      const settled = new Set<string>()
+      for (const row of doc.results) {
+        if (row.provider !== provider) continue
+        if ((row.day ?? doc.resultsDay) !== day) continue
+        if (row.outcome === 'claimed' || row.outcome === 'already-claimed' || row.outcome === 'extended') {
+          settled.add(row.accountId)
+        }
+      }
+      return settled
+    },
     async recordClaimResult(provider, value) {
       if (value === undefined) return
       // ⚠️ 手动签到与自动签到共用本方法 ⇒ 日界必须与自动那边同源（zcode 09:00）。
@@ -2026,6 +2133,8 @@ export function createAutoCheckin(deps: AutoCheckinDeps): AutoCheckin {
       followUp = null
       windowTimer?.cancel()
       windowTimer = null
+      periodic?.cancel()
+      periodic = null
     },
   }
 }

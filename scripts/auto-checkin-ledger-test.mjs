@@ -1021,6 +1021,97 @@ try {
     assert.match(h2.ledger('zcode').lastText, /今日已放弃/, '面板要能看出今天不再补救')
   })
 
+  // ── 周期唤醒（2026-12-04 用户要求：不止 1 轮，每 6 小时一次） ──
+  await check('周期唤醒：每 6 小时一轮，跳过 qoder / qodercn / zcode，stop 与关开关都会取消', async () => {
+    const h = harness({
+      providers: ['buddy', 'qoder', 'qodercn', 'zcode', 'codearts'],
+      responses: {},
+      now: at0900,
+    })
+    h.engine.start()
+    assert.equal(h.scheduled.length, 2, 'start() 排两枪：30 秒启动枪 + 6 小时周期枪')
+    const periodic = h.scheduled.find((slot) => slot.ms === ac.AUTO_CHECKIN_PERIODIC_INTERVAL_MS)
+    assert.notEqual(periodic, undefined, '周期枪间隔必须是 6 小时')
+    assert.equal(ac.AUTO_CHECKIN_PERIODIC_INTERVAL_MS, 6 * 3_600_000, '常量 = 6 小时')
+
+    // 过滤器是纯函数，直接验判据（不必真等 6 小时）
+    assert.deepEqual(
+      [...ac.periodicProviderFilter(['buddy', 'qoder', 'qodercn', 'zcode', 'codearts'])],
+      ['buddy', 'codearts'],
+      '周期唤醒跳过 qoder / qodercn / zcode（它们各有单独定时器）',
+    )
+    assert.deepEqual([...ac.periodicProviderFilter(['qoder'])], [], '只剩被豁免的渠道时周期轮什么都不跑')
+
+    // 真的点一次周期枪：只打非豁免渠道
+    h.calls.length = 0
+    periodic.fn()
+    await h.engine.runIfDue()
+    assert.deepEqual([...h.calls].sort(), ['buddy', 'codearts'], '周期轮只打非豁免渠道')
+    assert.equal(
+      h.scheduled.filter((slot) => slot.ms === ac.AUTO_CHECKIN_PERIODIC_INTERVAL_MS).length >= 2,
+      true,
+      '每 fire 一次都要重新排下一枪（固定周期，不是只跑一轮）',
+    )
+
+    // 已经 fire 过的那一枪已经触发；要取消的是**重新排的下一枪**。
+    const armed = h.scheduled.filter((slot) => slot.ms === ac.AUTO_CHECKIN_PERIODIC_INTERVAL_MS).at(-1)
+    assert.notEqual(armed, periodic, 'fire 之后必须换成一枪新的（固定周期）')
+    h.engine.stop()
+    assert.equal(armed.cancelled, true, 'stop() 必须取消当前那一枪周期定时器')
+  })
+
+  await check('关掉开关会取消周期枪（用户关掉后不该再被后台打一轮上游）', async () => {
+    const h = harness({ providers: ['buddy'], responses: {}, now: at0900 })
+    h.engine.start()
+    const periodic = h.scheduled.find((slot) => slot.ms === ac.AUTO_CHECKIN_PERIODIC_INTERVAL_MS)
+    assert.notEqual(periodic, undefined)
+    await h.engine.setEnabled(false)
+    assert.equal(periodic.cancelled, true, 'setEnabled(false) 取消周期枪')
+  })
+  // ── 跳过今日已有结论的账号（2026-12-04 用户要求） ──
+  await check('settledAccountIds 只收 claimed / already-claimed / extended（failed 仍要重试）', async () => {
+    const h = harness({ providers: ['buddy'], responses: {}, now: at0900 })
+    const day = ac.checkinDayString('buddy', at0900)
+    await h.engine.recordClaimResult('buddy', {
+      results: [
+        { accountId: 'a-claimed', nickname: '领到了', outcome: { kind: 'claimed', credit: 100, streakDays: 1, isStreakDay: true } },
+        { accountId: 'a-already', nickname: '今天已领', outcome: { kind: 'already-claimed', message: '今日已领' } },
+        { accountId: 'a-extended', nickname: '已续期', outcome: { kind: 'extended', message: '积分已延期' } },
+        { accountId: 'a-failed', nickname: '失败', outcome: { kind: 'failed', code: 500, message: 'HTTP 500' } },
+      ],
+      summary: { claimed: 1, totalCredit: 100, alreadyClaimed: 1, extended: 1, inactive: 0, failed: 1, coversToday: 3, totalByUnit: { credit: 100, token: 0 } },
+    })
+    const settled = h.engine.settledAccountIds('buddy')
+    assert.equal(settled.has('a-claimed'), true, 'claimed 算今天已处理')
+    assert.equal(settled.has('a-already'), true, 'already-claimed 算今天已处理')
+    assert.equal(settled.has('a-extended'), true, 'extended（今日已续期）算今天已处理')
+    assert.equal(settled.has('a-failed'), false, 'failed **不**跳过（还要重试）')
+    assert.equal(h.store.peek().results.every((row) => row.day === day), true, '明细行按签到日归档')
+  })
+
+  await check('skipIfSettled：被跳过的账号不打上游，明细仍记 already-claimed', async () => {
+    const { collectClaimResults } = await import('../vendor/channel-pack/src/credits-helpers.ts')
+    const calls = []
+    const accounts = [
+      { id: 'a1', nickname: 'A1', credentialRef: 'R1' },
+      { id: 'a2', nickname: 'A2', credentialRef: 'R2' },
+    ]
+    const settled = new Set(['a1'])
+    const out = await collectClaimResults(accounts, undefined, {
+      resolve: async (ref) => ({ value: JSON.stringify({ token: String(ref) }) }),
+      claim: async (_credential, _product, entry) => {
+        calls.push(entry.id)
+        return { kind: 'claimed', credit: 10, streakDays: 1, isStreakDay: true }
+      },
+      precheckStatus: false,
+      skipIfSettled: (entry) => settled.has(entry.id),
+    })
+    assert.deepEqual(calls, ['a2'], '已结算的账号不得再打上游')
+    assert.equal(out.results.length, 2, '被跳过的账号仍要出现在明细表里')
+    assert.equal(out.results.find((row) => row.accountId === 'a1').outcome.kind, 'already-claimed')
+    assert.match(out.results.find((row) => row.accountId === 'a1').outcome.message, /跳过重复请求/)
+  })
+
   console.log(`auto-checkin-ledger: ${checks} 组断言通过（失败渠道补跑 / 非今日轮次 / 刷新前 inactive 不烧额度 / 重跑上限 / 旧格式兼容 / 全失败不记日 / 跳过不重试 / 补跑排定 / 纯函数边界 / running 反馈 / 常量漂移 / 计数过滤 / 逐账号明细聚合 / 明细容错 / 全天累计 / 合并规则 / 唯一强弱表 outcomeRank / extended 续期账本 / 手动签到回填渠道状态 / zcode 签到窗口 / 渠道间日界隔离 / 结果行不重复 / zcode 额度恢复点 23:00 / 空投放 30 分钟重试）`)
 } finally {
   hooks.deregister()

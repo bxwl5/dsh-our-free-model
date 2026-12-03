@@ -490,6 +490,15 @@ export interface RpcCreditsStatusResponse {
 /** RPC: 一键领取积分请求 */
 export interface RpcCreditsClaimAllRequest {
   provider: string
+  /**
+   * **跳过今天已有结论的账号**（用户 2026-12-04）。
+   *
+   * 只有自动签到的周期轮会传：它每 6 小时跑一次，不该为了「已经领过」的账号
+   * 反复打上游。用户手动的「一键领取」不传 —— 那是显式操作，应当如实重问。
+   * 被跳过的账号仍会出现在明细表里，结局记 `already-claimed`
+   *（「今日已领取（跳过重复请求）」）。
+   */
+  skipSettled?: boolean
 }
 /** 单个账号的领取结果 */
 export interface RpcCreditsClaimAccountResult {
