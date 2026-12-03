@@ -9,13 +9,13 @@
     },
     {
       "path": "README.md",
-      "size": 3020,
-      "sha256": "1ed057994d8af24f09b5e0d006948f8477963b607611367069896446861984a4"
+      "size": 3879,
+      "sha256": "8c06be1d68c88295e0f86a7f1fee8c7634fa3154b8f2282248d29cabef771ef7"
     },
     {
       "path": "README_EN.md",
-      "size": 3057,
-      "sha256": "f0751bdc957f71d30e86f94ca9bd24b73a242146025398b2257018b6342e9c8e"
+      "size": 3876,
+      "sha256": "3ff47f7a0d4aaec78ec5baecdf7c93e0f93b7cb526f6f15cfb204005b222d292"
     },
     {
       "path": "adapter/dsh-llm.d.ts",
@@ -144,8 +144,8 @@
     },
     {
       "path": "src/forward.js",
-      "size": 71704,
-      "sha256": "0a6e6f2d69975e101613b37d818714f6b4bc8fb7675af0e9548a59abadb93b16"
+      "size": 72825,
+      "sha256": "da94d045640f763d90f42ce6ccfd9eb1d39ad6386869d633bf0a0d7d7cf69b85"
     },
     {
       "path": "src/http.js",
