@@ -62978,6 +62978,30 @@ async function persistGeminiProject(options) {
 var ANTIGRAVITY_MAX_ROTATE = 3;
 var ANTIGRAVITY_RATE_LIMIT_COOLDOWN_MS = 6e4;
 var ANTIGRAVITY_AUTH_COOLDOWN_MS = 3e5;
+var ANTIGRAVITY_MAX_RATE_LIMIT_RETRIES = 2;
+var ANTIGRAVITY_RATE_LIMIT_BACKOFF_BASE_MS = 800;
+var ANTIGRAVITY_RATE_LIMIT_BACKOFF_MAX_MS = 8e3;
+function geminiRetryDelayMs(text) {
+  const match = /"retryDelay"\s*:\s*"([\d.]+)s"/.exec(text);
+  if (match === null) return void 0;
+  const seconds = Number(match[1]);
+  if (!Number.isFinite(seconds) || seconds < 0) return void 0;
+  return Math.round(seconds * 1e3);
+}
+function backoffDelay(ms, signal) {
+  return new Promise((resolve3) => {
+    if (signal?.aborted === true) return resolve3();
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve3();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve3();
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
 function isGeminiSignatureError(text) {
   const lower = text.toLowerCase();
   if (lower.includes("signature")) return true;
@@ -63353,6 +63377,7 @@ var AntigravityAdapter = class extends LlmAdapter12 {
     let droppedSignatures = false;
     let refreshedOnce = false;
     let rotations = 0;
+    let rateLimitRetries = 0;
     let lastFailure;
     const sessionBumps = /* @__PURE__ */ new Map();
     let lastBaseSessionId = "";
@@ -63464,6 +63489,19 @@ var AntigravityAdapter = class extends LlmAdapter12 {
             sessionBumps.set(lastBaseSessionId, bumped + 1);
             continue;
           }
+        }
+        if (status === 429 && rateLimitRetries < ANTIGRAVITY_MAX_RATE_LIMIT_RETRIES) {
+          rateLimitRetries++;
+          const suggested = geminiRetryDelayMs(text);
+          const exponential = ANTIGRAVITY_RATE_LIMIT_BACKOFF_BASE_MS * 2 ** (rateLimitRetries - 1);
+          await backoffDelay(
+            Math.min(suggested ?? exponential, ANTIGRAVITY_RATE_LIMIT_BACKOFF_MAX_MS),
+            options.signal
+          );
+          if (options.signal?.aborted === true) {
+            throw new LlmError17("antigravity: \u8BF7\u6C42\u5DF2\u53D6\u6D88", "ABORTED");
+          }
+          continue;
         }
         const endpointFirst = status === 403 || status === 404 || status === 400 && isGeminiSwitchableText(text);
         const quotaLike = status === 429 || status === 400 && isGeminiQuotaText(text);

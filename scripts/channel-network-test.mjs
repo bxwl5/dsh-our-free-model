@@ -155,6 +155,8 @@ try {
     process.env.QODER_MACHINE_TOKEN_PATH = path.join(scratch, 'missing-token.json')
     const creds = new Map(), routes = [], dispose = [], seen = [], warnings = [], adapters = new Map()
     let transportCode
+    /** 让 antigravity 的推理端点先回几次 429（用尽后自动转 200）。 */
+    let antigravity429Remaining = 0
     const ctx = {
       profileContext: { home: scratch },
       platform: { channelHome: scratch },
@@ -182,6 +184,18 @@ try {
         assert.ok(init?.dispatcher, 'Gemini 项目探测与推理必须携带代理')
         seen.push({ url, body: init.body })
         if (url.includes(':loadCodeAssist')) return Response.json({ cloudaicompanionProject: 'fixture-project' })
+        if (antigravity429Remaining > 0) {
+          antigravity429Remaining--
+          // 与真实 429 同形：RESOURCE_EXHAUSTED + RetryInfo.retryDelay。
+          return new Response(JSON.stringify({
+            error: {
+              code: 429,
+              message: 'Resource has been exhausted (e.g. check quota).',
+              status: 'RESOURCE_EXHAUSTED',
+              details: [{ '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '0.15s' }],
+            },
+          }), { status: 429, headers: { 'content-type': 'application/json' } })
+        }
         return new Response(`data: ${JSON.stringify({ response: { candidates: [{ content: { parts: [{ text: 'antigravity-proxy-ok' }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 3, candidatesTokenCount: 2 } } })}\n\n`, { headers: { 'content-type': 'text/event-stream' } })
       }
       if (url === 'https://api.cline.bot/api/v1/auth/refresh' || url === 'https://api.workos.com/user_management/authorize/device') {
@@ -234,6 +248,28 @@ try {
       assert.ok(chunks.some(chunk => chunk.type === 'text-delta' && chunk.text === 'antigravity-proxy-ok'))
       assert.ok(seen.some(row => row.url.includes(':loadCodeAssist')))
       assert.ok(seen.some(row => row.url.includes(':streamGenerateContent')))
+      // ── 429 原地退避（2026-12-03 用户报障「所有账号均不可用（限流或额度耗尽）」）──
+      // 免费层的 429 多是**瞬时抖动**（实测同一请求 3 分钟后即 200）。旧实现一命中
+      // 就换端点→换号→抛「额度耗尽」，还把账号按 60 秒冷却拉黑；单账号部署上等于
+      // 「抖一下 = 一分钟不可用」。现在先同账号同端点退避重试。
+      const streamCallsBefore = seen.filter(row => row.url.includes(':streamGenerateContent')).length
+      antigravity429Remaining = 2
+      const retryChunks = []
+      for await (const chunk of adapter.stream({
+        provider: 'antigravity', model, messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+      })) retryChunks.push(chunk)
+      assert.ok(
+        retryChunks.some(chunk => chunk.type === 'text-delta' && chunk.text === 'antigravity-proxy-ok'),
+        '429 抖动应被原地退避吃掉，不该抛「所有账号均不可用」',
+      )
+      const streamCalls = seen.filter(row => row.url.includes(':streamGenerateContent')).length - streamCallsBefore
+      assert.equal(streamCalls, 3, `两次 429 + 一次成功 = 3 次推理请求（实际 ${streamCalls} 次）`)
+      assert.equal(antigravity429Remaining, 0, 'fixture 里的 429 应被全部消费')
+      const ratedAccount = ctx.accountPool.listAccountsByProvider('antigravity').find(row => row.id === account.id)
+      assert.equal(
+        Object.keys(ratedAccount?.modelRateLimits ?? {}).includes(model), false,
+        '429 抖动不该给账号记 60 秒模型冷却（那会让同模型的后续请求直接跳过该账号）',
+      )
       creds.set('CLINE_FIXTURE', JSON.stringify({ access_token: 'workos:fixture-old', refresh_token: 'fixture-refresh', expire_time: Date.now() + 60000 }))
       await ctx.clineAuth.refreshAccountCredential('CLINE_FIXTURE')
       assert.equal(JSON.parse(creds.get('CLINE_FIXTURE')).access_token, 'workos:fixture-new')

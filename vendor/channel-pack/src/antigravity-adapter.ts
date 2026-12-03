@@ -80,6 +80,60 @@ const ANTIGRAVITY_RATE_LIMIT_COOLDOWN_MS = 60_000
 const ANTIGRAVITY_AUTH_COOLDOWN_MS = 300_000
 
 /**
+ * 429（`RESOURCE_EXHAUSTED`）**原地退避重试**的最大次数。
+ *
+ * ## 为什么要有（真实缺陷，用户报障 2026-12-03）
+ *
+ * 免费层 429 绝大多数是**瞬时**的：同一模型、同一凭据，几十秒后同一条请求
+ * 就 200（实测 `gemini-3.1-flash-lite` 12:44 报 429、12:47 同请求 200）。
+ * 旧实现一命中 429 就「换端点 → 换号 → 抛 `QUOTA_EXCEEDED`」，而单一账号的
+ * 部署上换号根本无处可换，用户直接看到
+ * 「所有账号均不可用（限流或额度耗尽）」—— 把**几秒钟的抖动**说成了
+ * 「额度耗尽」，还让该账号进 60 秒冷却（连累同一模型的其它请求）。
+ *
+ * 现在先在**同账号同端点**退避重试几下（等上游自己的 `RetryInfo.retryDelay`，
+ * 无则指数退避），仍然 429 才走换端点/换号/报错那条老路。
+ *
+ * ⚠️ 次数刻意小（2）：harness 自身也会退避，这里只负责吃掉「抖一下」；
+ * 叠加过多会把一次真·额度耗尽拖成几十秒的静默等待。
+ */
+const ANTIGRAVITY_MAX_RATE_LIMIT_RETRIES = 2
+/** 无 `RetryInfo` 时的退避基数（第 n 次 = base × 2ⁿ⁻¹）。 */
+const ANTIGRAVITY_RATE_LIMIT_BACKOFF_BASE_MS = 800
+/** 单次退避上限：上游常给 40–50s，照做会让用户以为卡死。 */
+const ANTIGRAVITY_RATE_LIMIT_BACKOFF_MAX_MS = 8_000
+
+/**
+ * 解析 429 响应体里上游建议的等待时长（`RetryInfo.retryDelay`，如 `"45s"`）。
+ *
+ * 上游两种写法都见过：`"retryDelay": "45s"`（Google RPC `RetryInfo`）。
+ * 解析不出来就返回 `undefined`，由调用方退回指数退避。
+ */
+export function geminiRetryDelayMs(text: string): number | undefined {
+  const match = /"retryDelay"\s*:\s*"([\d.]+)s"/.exec(text)
+  if (match === null) return undefined
+  const seconds = Number(match[1])
+  if (!Number.isFinite(seconds) || seconds < 0) return undefined
+  return Math.round(seconds * 1000)
+}
+
+/** 可中止的休眠；`signal` 中止时立即 resolve（调用方随后自查中止态）。 */
+function backoffDelay(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted === true) return resolve()
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    const onAbort = (): void => {
+      clearTimeout(timer)
+      resolve()
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+/**
  * 判定「签名被上游拒绝」（原版 `IsSignatureError` 的口径）。
  *
  * ⚠️ 必须**宽**：上游对签名问题的报错文案不统一（`thought_signature`、
@@ -738,6 +792,8 @@ export class AntigravityAdapter extends LlmAdapter {
     let droppedSignatures = false
     let refreshedOnce = false
     let rotations = 0
+    /** 429 的原地退避计数（见 {@link ANTIGRAVITY_MAX_RATE_LIMIT_RETRIES}）。 */
+    let rateLimitRetries = 0
     let lastFailure: { status: number; text: string } | undefined
     // 会话升代：按 **base sessionId**（不含代数）计数，只在本请求内有效。
     // 见 `deriveGeminiSessionId` 的 `generation` 段与 `isGeminiSessionOverflow`。
@@ -898,6 +954,32 @@ export class AntigravityAdapter extends LlmAdapter {
             continue
           }
           // 升过代仍报同一条：不再兜圈子，如实透传（见 ANTIGRAVITY_MAX_SESSION_BUMPS）。
+        }
+
+        /**
+         * 429（`RESOURCE_EXHAUSTED`）：**先原地退避，别急着换号/判死**。
+         *
+         * 免费层的 429 绝大多数是瞬时抖动（同一请求几十秒后即 200），而旧实现
+         * 直接换端点 → 换号 → 抛「所有账号均不可用（限流或额度耗尽）」，并且
+         * 把该账号按 60 秒冷却拉黑 —— 单账号部署上等于「一次抖动 = 一分钟不可用」。
+         * 详见 {@link ANTIGRAVITY_MAX_RATE_LIMIT_RETRIES} 的事故说明。
+         *
+         * ⚠️ 必须排在「先换端点」之前：换端点对 429 无益（两端点共享同一额度池），
+         * 白白多打一发；排在换端点之后就等于每次都先浪费一次请求。
+         */
+        if (status === 429 && rateLimitRetries < ANTIGRAVITY_MAX_RATE_LIMIT_RETRIES) {
+          rateLimitRetries++
+          const suggested = geminiRetryDelayMs(text)
+          const exponential = ANTIGRAVITY_RATE_LIMIT_BACKOFF_BASE_MS * 2 ** (rateLimitRetries - 1)
+          await backoffDelay(
+            Math.min(suggested ?? exponential, ANTIGRAVITY_RATE_LIMIT_BACKOFF_MAX_MS),
+            options.signal,
+          )
+          // 退避期间用户按了停止：如实中止，不要接着把账号拉黑。
+          if (options.signal?.aborted === true) {
+            throw new LlmError('antigravity: 请求已取消', 'ABORTED')
+          }
+          continue
         }
 
         const endpointFirst = status === 403
