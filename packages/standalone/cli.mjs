@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import path from 'node:path'
 import { startStandalone } from './service.mjs'
+import { formatHttpUrl } from '../../src/forward.js'
 
 const usage = `Our Free Model 独立本地服务
 用法：node packages/standalone/cli.mjs [选项]
@@ -61,7 +62,8 @@ async function main() {
        * ⚠️ 风险必须写明：同网段的任何设备都能打开并修改面板（改设置、增删
        *   账号、看凭据）。`--lan-panel` 是显式取舍，默认关。
        */
-      const panelUrls = service.lan.addresses.map(address => `http://${address}:${service.lan.port}/`)
+      // 地址列表含 IPv6（中继监听 `::`）：必须加方括号才是合法 URL。
+      const panelUrls = service.lan.addresses.map(address => formatHttpUrl(address, service.lan.port, '/'))
       const passwordSet = String(process.env.OFM_PASSWORD ?? '').trim() !== ''
       process.stdout.write(passwordSet
         ? '\nLAN 面板（登录密码 = 环境变量 OFM_PASSWORD）：\n'

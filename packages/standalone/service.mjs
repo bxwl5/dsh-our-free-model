@@ -5,7 +5,7 @@ import net from 'node:net'
 import crypto from 'node:crypto'
 import { createModelRuntime, createRuntimeStores } from '../../src/core/runtime.js'
 import { defaultEffortFor, effortsFor } from '../../src/effort.js'
-import { generateKey, rankLanAddresses, startForwardServer, startLanRelay } from '../../src/forward.js'
+import { formatHttpUrl, generateKey, rankLanAddresses, startForwardServer, startLanRelay } from '../../src/forward.js'
 import { isLoopbackHost } from '../../src/trust.js'
 import { isModelHidden } from '../../src/store.js'
 import { commitsAnswer, describe } from '../../src/adapter.js'
@@ -182,7 +182,9 @@ export async function startStandalone({
       requestedPort: value.standaloneLanPort ?? 0,
       port: relay?.port ?? null,
       addresses,
-      baseUrls: relay ? addresses.map(address => `http://${address}:${relay.port}/v1`) : [],
+      // ⚠️ 必须经 `formatHttpUrl`：中继监听 `::`，地址列表里含 IPv6，
+      // 裸拼 `http://2408:...:9981/v1` 不是合法 URL（见该函数注释）。
+      baseUrls: relay ? addresses.map(address => formatHttpUrl(address, relay.port, '/v1')) : [],
       error: relayError,
     }
   }

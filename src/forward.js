@@ -482,6 +482,30 @@ export function rankLanAddresses(interfaces) {
   return rows.map(row => row.address)
 }
 
+/**
+ * 把 {@link rankLanAddresses} 给出的地址拼成可点击的 URL。
+ *
+ * ## 为什么必须有这一层（2026-12-03 用户实测）
+ *
+ * 中继监听的是 **`::`**（IPv6 通配，Linux 上双栈同时接受 IPv4 映射连接），
+ * 于是 `rankLanAddresses` 会把 IPv6 地址一并列出来。而直接拼
+ * `` `http://${address}:${port}` `` 在 v6 上产出的是
+ * `http://2408:8207:...:9981/` —— 冒号被当成 port 分隔符，**不是合法 URL**，
+ * 用户抄进浏览器必然打不开。
+ *
+ * RFC 3986 要求 IPv6 字面量放方括号：`http://[2408::1]:9981/`。这里只做这一件事，
+ * 不做协议/路径的其它改写（调用方各自决定尾部路径）。
+ *
+ * @param {string} address 裸地址（v4 或 v6，不带方括号）
+ * @param {number} port 端口
+ * @param {string} [path] 尾部路径，默认 `/`
+ * @returns {string} 可直接展示 / 点击的 http URL
+ */
+export function formatHttpUrl(address, port, path = '/') {
+  const host = String(address ?? '').includes(':') ? `[${address}]` : String(address ?? '')
+  return `http://${host}:${port}${path}`
+}
+
 /** The routes the LAN relay carries — the local listener's surface and nothing else. */
 const RELAY_PATHS = new Set([
   '/v1/models', '/models',

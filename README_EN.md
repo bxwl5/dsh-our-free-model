@@ -68,12 +68,29 @@ Open `http://<host-ip>:9981/` and enter the `OFM_PASSWORD` you set at launch
 (**leave it unset and there is no auth at all** — anyone can get in). The key for calling
 models is on the **API access** page inside the dashboard; you don't configure it at launch.
 
+#### IPv6
+
+The relay listens on the **IPv6 wildcard `::`** (Linux containers are dual-stack by
+default, so IPv4 connections are still accepted). If the host has an IPv6 address, dial
+it directly — but **IPv6 literals must be bracketed**, otherwise the browser reads the
+colons as a port separator and rejects the URL:
+
+```
+http://192.168.2.6:9981/          # IPv4
+http://[fd00::12]:9981/           # IPv6 (ULA fc00::/7 or global unicast 2000::/3)
+http://[::1]:9981/                # container / loopback
+```
+
+The launch log lists every usable address (IPv4 first, IPv6 after), and the `baseUrl`
+shown on the **API access** page is bracketed too, so it can be copied as-is. Link-local
+addresses (`fe80::/10`) are skipped when ranking — they don't route off-link.
+
 
 ## Channels
 
 **Keyless lanes (2)** — anonymous free lane (OpenCode) and the Kilo free pool. Neither needs an account.
 
-**Account channels (15)**, added under Channels in settings:
+**Account channels (16)**, added under Channels in settings:
 
 | Channel | Sign-in | Chat |
 |---|---|---|
@@ -83,5 +100,6 @@ models is on the **API access** page inside the dashboard; you don't configure i
 | Command Code | browser (auto callback) | ✅ |
 | OfficeAce | browser (polling) | ✅ |
 | AutoClaw (CN) | phone + SMS code | ✅ |
+| QwenWork | browser (device-code callback) | ✅ |
 
 MIT, see [LICENSE](LICENSE). This project has no affiliation with, and no endorsement from, any model provider.
