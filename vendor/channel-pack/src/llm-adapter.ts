@@ -580,6 +580,61 @@ export function codeartsBodyTooLargeMessage(
     + '请新开一个对话，或减少本轮的图片数量后重试 —— 这不是登录过期，凭据不需要重新登录。'
 }
 
+/**
+ * 上游**云 WAF 拦截页**的判据。
+ *
+ * ## 真实事故（用户报障 2026-12-03，会话 session-48ca3eed…）
+ *
+ * 同一会话里连发三次请求：
+ *
+ * | 时间 | 模型 | 结果 |
+ * |---|---|---|
+ * | 21:09:53 | `deepseek-v4.1-flash-1017` | ❌ HTTP **418** + CloudWAF 页面「您的请求疑似攻击行为」 |
+ * | 21:10:55 | `glm-5.3-flash` | ❌ 同上（另一张拦截页） |
+ * | 21:11:01 | `speed` | ✅ 200，正常出流 |
+ *
+ * 三张请求的签名、头、body 形状完全一致，唯一差别是模型名；6 秒后同一路径
+ * 就通了 ⇒ 与模型、额度、凭据**都无关**，是 Huawei CloudWAF 侧的瞬时拦截。
+ * 而旧实现把这张 **3 KB 的 HTML 页面**原样塞进错误消息（`errorDetail` 对非
+ * JSON 正文返回原文），用户看到的就是一墙 HTML，既不知道是谁拦的，也不知道
+ * 要不要换凭据。
+ *
+ * ## 判据
+ *
+ * 页面特征足够独特：`Server: CloudWAF` + 标题「访问被拦截！」/ 正文
+ * 「您的请求疑似攻击行为」，状态码 **418**（WAF 的固定码）。只认这些确凿
+ * 特征，不拿「有 HTML」当判据（网关其它错误页另有处置）。
+ */
+export function isCodeartsWafPage(status: number, text: string): boolean {
+  if (!/CloudWAF|访问被拦截|疑似攻击|appears to be an attack|the access is blocked/i.test(text)) return false
+  return status === 418 || /CloudWAF/i.test(text)
+}
+
+/**
+ * 从 WAF 拦截页里取出**事件ID**（`事件ID：</span><span …>03-clou-85-…`）。
+ *
+ * 事件ID 是用户找华为侧排查的唯一凭据，必须透出来；取不到就返回 undefined，
+ * 文案里写明「未给出」，不编一个。
+ */
+export function extractCodeartsWafEventId(text: string): string | undefined {
+  const match = /(?:事件ID|Event ID)\s*[：:]\s*<\/span>\s*<span[^>]*>([^<]+)</i.exec(text)
+  const value = match?.[1]?.trim()
+  return value !== undefined && value.length > 0 ? value : undefined
+}
+
+/**
+ * WAF 拦截的用户可见文案。
+ *
+ * 必须一次说清三件事：**谁拦的**（上游云 WAF）、**不是什么**（额度/凭据/模型）、
+ * **怎么办**（等几十秒重试，或换出口）。DSH 侧归类为 `SERVER`（可重试），
+ * 与实测「6 秒后同一请求即通」一致。
+ */
+export function codeartsWafMessage(status: number, eventId?: string): string {
+  return `codearts: 被上游云 WAF 拦截（HTTP ${status}，事件ID ${eventId ?? '未给出'}）`
+    + ' —— 这不是额度用尽、也不是凭据失效或模型不存在：同一会话换模型或等几十秒再发通常就能过。'
+    + ' 若持续出现，换个网络出口（关掉代理/VPN）再试。'
+}
+
 export function isAuthError(status: number, body: string): boolean {
   /**
    * ⚠️ **403 不能无条件判鉴权**（真实缺陷，用户报障 2026-11-04：
@@ -1626,6 +1681,30 @@ export class CodeArtsAdapter extends LlmAdapter {
         }
       } else {
         const errorText = await response.text().catch(() => '')
+        /**
+         * 云 WAF 拦截页（HTTP 418）：先认出来，别把 3 KB HTML 当错误消息抛给用户。
+         * 判据与文案见 {@link isCodeartsWafPage}。
+         */
+        if (isCodeartsWafPage(response.status, errorText)) {
+          throw new LlmError(
+            codeartsWafMessage(response.status, extractCodeartsWafEventId(errorText)),
+            // ⚠️ 必须是**可重试**的 `SERVER`：实测 6 秒后同一请求即 200，
+            // 归成 AUTH/QUOTA 会让 DSH 不重试并误导用户去重新登录/充值。
+            'SERVER',
+            { status: response.status },
+          )
+        }
+        /**
+         * 其余 HTML 错误页（网关维护页、WAF 变体）：同样不该整页透传。
+         * 只报「是网关层拒绝 + 状态码」，正文不入错误消息（可能上千字）。
+         */
+        if (/^\s*<(?:!doctype|html)\b/i.test(errorText)) {
+          throw new LlmError(
+            `codearts: 上游返回 HTML 错误页（HTTP ${response.status}）—— 网关/WAF 层拒绝，不是模型或凭据问题，稍后重试。`,
+            'SERVER',
+            { status: response.status },
+          )
+        }
         // 鉴权失败（SecurityToken 过期/被吊销/APIG.0602）：刷新一次凭据后
         // 重试整个 chat 请求。入口的 expires_at 预判无法覆盖后端提前吊销
         // 或时钟偏差场景，这里做兜底，避免把可自愈的鉴权失败抛给用户。

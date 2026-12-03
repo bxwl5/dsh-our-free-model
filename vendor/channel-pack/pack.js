@@ -37204,6 +37204,18 @@ function codeartsBodyTooLargeMessage(bytes, limitBytes = CODEARTS_MAX_SIGNABLE_B
   const limitText = Number.isInteger(limitMb) ? String(limitMb) : limitMb.toFixed(1);
   return `codearts: \u5355\u6B21\u8BF7\u6C42\u4F53 ${mb} MB\uFF0C\u8D85\u8FC7\u7F51\u5173\u5355\u6B21\u8BF7\u6C42\u4E0A\u9650 ${limitText} MB\uFF08\u591A\u56FE\u6216\u5F88\u957F\u7684\u5BF9\u8BDD\u6700\u5BB9\u6613\u649E\u4E0A\uFF09\u3002\u8BF7\u65B0\u5F00\u4E00\u4E2A\u5BF9\u8BDD\uFF0C\u6216\u51CF\u5C11\u672C\u8F6E\u7684\u56FE\u7247\u6570\u91CF\u540E\u91CD\u8BD5 \u2014\u2014 \u8FD9\u4E0D\u662F\u767B\u5F55\u8FC7\u671F\uFF0C\u51ED\u636E\u4E0D\u9700\u8981\u91CD\u65B0\u767B\u5F55\u3002`;
 }
+function isCodeartsWafPage(status, text) {
+  if (!/CloudWAF|访问被拦截|疑似攻击|appears to be an attack|the access is blocked/i.test(text)) return false;
+  return status === 418 || /CloudWAF/i.test(text);
+}
+function extractCodeartsWafEventId(text) {
+  const match = /(?:事件ID|Event ID)\s*[：:]\s*<\/span>\s*<span[^>]*>([^<]+)</i.exec(text);
+  const value = match?.[1]?.trim();
+  return value !== void 0 && value.length > 0 ? value : void 0;
+}
+function codeartsWafMessage(status, eventId) {
+  return `codearts: \u88AB\u4E0A\u6E38\u4E91 WAF \u62E6\u622A\uFF08HTTP ${status}\uFF0C\u4E8B\u4EF6ID ${eventId ?? "\u672A\u7ED9\u51FA"}\uFF09 \u2014\u2014 \u8FD9\u4E0D\u662F\u989D\u5EA6\u7528\u5C3D\u3001\u4E5F\u4E0D\u662F\u51ED\u636E\u5931\u6548\u6216\u6A21\u578B\u4E0D\u5B58\u5728\uFF1A\u540C\u4E00\u4F1A\u8BDD\u6362\u6A21\u578B\u6216\u7B49\u51E0\u5341\u79D2\u518D\u53D1\u901A\u5E38\u5C31\u80FD\u8FC7\u3002 \u82E5\u6301\u7EED\u51FA\u73B0\uFF0C\u6362\u4E2A\u7F51\u7EDC\u51FA\u53E3\uFF08\u5173\u6389\u4EE3\u7406/VPN\uFF09\u518D\u8BD5\u3002`;
+}
 function isAuthError(status, body) {
   if (isBodyTooLargeError(status, body)) return false;
   if (status === 401) return true;
@@ -37769,6 +37781,22 @@ var CodeArtsAdapter = class extends LlmAdapter {
         }
       } else {
         const errorText = await response.text().catch(() => "");
+        if (isCodeartsWafPage(response.status, errorText)) {
+          throw new LlmError3(
+            codeartsWafMessage(response.status, extractCodeartsWafEventId(errorText)),
+            // ⚠️ 必须是**可重试**的 `SERVER`：实测 6 秒后同一请求即 200，
+            // 归成 AUTH/QUOTA 会让 DSH 不重试并误导用户去重新登录/充值。
+            "SERVER",
+            { status: response.status }
+          );
+        }
+        if (/^\s*<(?:!doctype|html)\b/i.test(errorText)) {
+          throw new LlmError3(
+            `codearts: \u4E0A\u6E38\u8FD4\u56DE HTML \u9519\u8BEF\u9875\uFF08HTTP ${response.status}\uFF09\u2014\u2014 \u7F51\u5173/WAF \u5C42\u62D2\u7EDD\uFF0C\u4E0D\u662F\u6A21\u578B\u6216\u51ED\u636E\u95EE\u9898\uFF0C\u7A0D\u540E\u91CD\u8BD5\u3002`,
+            "SERVER",
+            { status: response.status }
+          );
+        }
         if (isBodyTooLargeError(response.status, errorText)) {
           throw new LlmError3(
             codeartsBodyTooLargeMessage(bodyBytes),

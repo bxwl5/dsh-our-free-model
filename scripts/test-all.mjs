@@ -168,6 +168,7 @@ const suites = [
   ['codearts-multi-checkin', 'codearts-multi-checkin-test.mjs', []],
   ['codearts-body-too-large', 'codearts-body-too-large-test.mjs', []],
   ['codearts-no-benefit-channel', 'codearts-no-benefit-channel-test.mjs', []],
+  ['codearts-waf', 'codearts-waf-test.mjs', []],
   ['buddy-schema-guard', 'buddy-schema-guard-test.mjs', []],
   // 移植 magpie 的两条凭据续期修复（2026-11-26）：workbuddy 的提前续期
   // （剩 10 天就续，1 小时 lead 未改）+ minimax「已花掉 refresh_token → 续期结果」
