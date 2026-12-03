@@ -402,8 +402,35 @@ export function newGeminiRequestId(nowMs: number = Date.now()): string {
 /** 思考档位。 */
 export type AntigravityTier = 'low' | 'medium' | 'high' | 'tiered'
 
-/** 主模型上游名（**不带**档位后缀，后缀由 {@link antigravityModelSpec} 拼）。 */
+/**
+ * 主模型的**目录稳定名**（UI / 黑名单 / 快照里用的 id）。
+ *
+ * ⚠️ 2026-12-03 起它**不再是上游真名**（见 {@link ANTIGRAVITY_WIRE_FLASH}）：
+ * 保留这个 id 是为了不打断用户既有的「开/关」记录与历史会话。
+ */
 export const ANTIGRAVITY_UPSTREAM_FLASH = 'gemini-3.8-flash'
+
+/**
+ * 主模型在 `streamGenerateContent` 里的**上游真名**（2026-12-03 实测）。
+ *
+ * ## 为什么换成它（真实事故：用户报障「Antigravity 渠道基本失效」）
+ *
+ * 上游把 3.8 Flash 的档位入口收敛成了单条 `-tiered`（自适应）：
+ *
+ * | 请求体的 `model` | 2026-12-03 实测 |
+ * |---|---|
+ * | `gemini-3.8-flash` | **404** `Requested entity was not found.` |
+ * | `gemini-3.8-flash-low/medium/high` | **404**（同上）|
+ * | `gemini-3.8-flash-tiered` | **200**，正常吐字 |
+ *
+ * 旧实现（裸名 + 档位后缀）在 11 月是 200 的，故 12-03 之前的会话全绿；
+ * 上游改名单之后**每一次**都 404，而静态兜底表只剩这一个模型 —— 于是渠道
+ * 整体表现为「不可用」。
+ *
+ * ⚠️ `-tiered` 是**名字的一部分**，不能再拼档位后缀（`-tiered-high` 也 404）；
+ * 用户的档位只影响 `thinkingConfig.thinkingBudget`。
+ */
+export const ANTIGRAVITY_WIRE_FLASH = 'gemini-3.8-flash-tiered'
 
 export const ANTIGRAVITY_BUDGET_LOW = 1_000
 export const ANTIGRAVITY_BUDGET_MEDIUM = 4_000
@@ -533,21 +560,46 @@ export interface AntigravityRemoteModelEntry extends AntigravityModelEntry {
  * - 各分段字段取「信息量最大」侧合并（contextWindow/maxOutputTokens 取最大，
  *   supportsImage/支持思考 任一为真即真，remainingFraction 取最小=最保守）。
  * - **只有全部三个档位齐了才合并**（缺任意一个按独立模型透传，不猜族名）。
- * - `-tiered`（无 displayName 的自适应档）**不进族**：上游把它作为编程用入口，
- *   且无显示名；本插件静态表已提供 `gemini-3.8-flash`+`tiered` 下拉档覆盖该
- *   能力，此处若再暴露会与合并后的主模型重复。
+ * - `-tiered` **不进族**（它不是 `-low/-medium/-high` 分段，`matchSegmentSuffix`
+ *   本来就不认），但它是**当前唯一可用的 3.8 Flash 真名** —— 见下条。
+ *
+ * ## 2026-12-03 起：`displayName` 不再是准入条件（真实事故）
+ *
+ * 上游把主模型换成 `gemini-3.8-flash-tiered` 后**没给它 displayName**（只在
+ * 顶层 `tieredModelIds.flash/pro` 里点名），而旧解析器「无 displayName 一律
+ * 丢弃」—— 于是整份新目录里**唯一能用的旗舰模型被丢掉**，只剩 8 个老模型，
+ * 再加上裸名 404，渠道表现为整体失效。
+ *
+ * 现在的判据换成**正向白名单 + 噪音排除**：
+ *
+ * - 前缀必须是 `gemini-` / `claude-` / `gpt-oss-`（占位 id 天然排除）；
+ * - `entry.disabled === true` **一律排除**（实测 `claude-sonnet-5-5-disabled`
+ *   与 `claude-opus-5-5-disabled` 带 displayName 却是死条目，调用恒 404）；
+ * - 无 displayName 时**不再丢弃**：被顶层字段点名的、或带 `quotaInfo` 的条目
+ *   按 id 合成一个显示名（{@link synthesizeDisplayName}）。
  */
 export function parseGeminiAvailableModels(payload: unknown): readonly AntigravityRemoteModelEntry[] {
   if (typeof payload !== 'object' || payload === null) return []
   const models = (payload as Record<string, unknown>).models
   if (typeof models !== 'object' || models === null || Array.isArray(models)) return []
-  // 顶层引用集合（撞名消歧的权威条目判据）：上游推荐面 / 专用功能点名了哪些
-  // id。收集失败不影响主流程（回落字典序最小）。
+  // 顶层引用集合（撞名消歧的权威条目判据 + 「无 displayName 是否仍收录」的
+  // 依据）：上游推荐面 / 专用功能点名了哪些 id。
   const referencedIds: string[] = []
   const root = payload as Record<string, unknown>
   const pushRef = (value: unknown): void => {
-    if (typeof value === 'string') referencedIds.push(value)
-    else if (Array.isArray(value)) for (const item of value) if (typeof item === 'string') referencedIds.push(item)
+    if (typeof value === 'string') {
+      referencedIds.push(value)
+      return
+    }
+    if (Array.isArray(value)) {
+      for (const item of value as unknown[]) pushRef(item)
+      return
+    }
+    // ⚠️ `tieredModelIds` 实测是**对象**（`{flashLite:[…], flash:[…], pro:[…]}`），
+    // 旧实现只认数组/字符串 ⇒ 里头点名的 id 一个都收不到，`-tiered` 既拿不到
+    // 「被点名」的身份、也拿不到消歧优先级。这里递归取各分组的值。
+    if (typeof value !== 'object' || value === null) return
+    for (const nested of Object.values(value as Record<string, unknown>)) pushRef(nested)
   }
   pushRef(root.defaultAgentModelId)
   pushRef(root.commandModelIds)
@@ -581,23 +633,45 @@ export function parseGeminiAvailableModels(payload: unknown): readonly Antigravi
     //   gemini-3-flash 均 200，全部放行。
     // - `claude-` / `gpt-oss-` 前缀：同信封推理探针验证 200（文本 / 思考 /
     //   工具调用 / 工具结果回传全链路），放行（用户点名要这三条）。
-    // - 占位 id（chat_NNN / tab_* / models/*）无 displayName，由下面判挡。
+    // - 占位 id（chat_NNN / tab_* / models/*）靠前缀就排除，不再靠 displayName。
     if (!id.startsWith('gemini-') && !id.startsWith('claude-') && !id.startsWith('gpt-oss-')) continue
-    const displayName = typeof entry.displayName === 'string' ? entry.displayName : ''
+    // ⚠️ 上游**明确标了 disabled 的条目一律不收**（2026-12-03 实测：
+    // `claude-sonnet-5-5-disabled` / `claude-opus-5-5-disabled` 带 displayName、
+    // 带 quotaInfo，调用恒 404）。旧实现只看 displayName，把它们当可用模型
+    // 摆进选择器 —— 用户选中即失败。
+    if (entry.disabled === true) continue
+    const quota = typeof entry.quotaInfo === 'object' && entry.quotaInfo !== null
+      ? entry.quotaInfo as Record<string, unknown>
+      : {}
+    const named = typeof entry.displayName === 'string' ? entry.displayName.trim() : ''
+    // 无 displayName：被顶层字段点名、或带配额信息（= 上游在卖）才收录。
+    // 显示名按 id 合成 —— 上游没给名字，但模型是真的（`-tiered` 即此形态）。
+    const displayName = named !== ''
+      ? named
+      : (referencedIds.includes(id) || Object.keys(quota).length > 0 ? synthesizeDisplayName(id) : '')
     if (displayName === '') continue
     const contextWindow = positiveIntField(entry.maxTokens) ?? ANTIGRAVITY_CONTEXT_WINDOW
     const maxOutput = positiveIntField(entry.maxOutputTokens) ?? ANTIGRAVITY.maxOutputTokens
     // 思考档位：上游只给 supportsThinking / thinkingBudget，档位表由本插件
     // 的 efforts 统一表达（远端 thinkingBudget 仅记录）。
     const supportsThinking = entry.supportsThinking === true
-    const quota = typeof entry.quotaInfo === 'object' && entry.quotaInfo !== null
-      ? entry.quotaInfo as Record<string, unknown>
-      : {}
     const remaining = typeof quota.remainingFraction === 'number' && Number.isFinite(quota.remainingFraction)
       ? quota.remainingFraction
       : undefined
+    /**
+     * 目录 id 归一：`gemini-3.8-flash-tiered` → 裸名 `gemini-3.8-flash`。
+     *
+     * ⚠️ **名字只换一个地方**（wire 名 → 目录名，反变换在
+     * {@link antigravityModelSpec}）：用户的黑名单、历史会话、面板里的
+     * 「开关」都记的是裸名，改成 `-tiered` 会让既有记录全部失配（还会被
+     * 「新增模型默认关闭」关掉）。`-tiered` 只是线缆名，不是新模型。
+     */
+    const catalogId = id === ANTIGRAVITY_WIRE_FLASH ? ANTIGRAVITY_UPSTREAM_FLASH : id
+    // 归一后可能与已有条目撞 id（上游混合下发时）：dsh-llm 对重复 id 抛
+    // INVALID_CATALOG，一条重复会让**整个 provider** 的模型列表失败 —— 先到先得。
+    if (out.some((item) => item.id === catalogId)) continue
     const parsed: AntigravityRemoteModelEntry = {
-      id,
+      id: catalogId,
       name: displayName,
       contextWindow,
       maxTokens: maxOutput,
@@ -607,7 +681,7 @@ export function parseGeminiAvailableModels(payload: unknown): readonly Antigravi
       // 只声明 low/medium/high 三档。
       ...(supportsThinking
         ? {
-          effortOptions: id.startsWith('gemini-') ? ANTIGRAVITY_EFFORT_IDS : NON_GEMINI_EFFORT_IDS,
+          effortOptions: catalogId.startsWith('gemini-') ? ANTIGRAVITY_EFFORT_IDS : NON_GEMINI_EFFORT_IDS,
           defaultEffort: ANTIGRAVITY_DEFAULT_EFFORT,
         }
         : {}),
@@ -618,7 +692,7 @@ export function parseGeminiAvailableModels(payload: unknown): readonly Antigravi
     }
     // 分段族归并：`gemini-3.8-flash-{low,medium,high}` → 同一 `{base}` 桶。
     // 非分段 id（含 `-tiered`）直接进输出。
-    const seg = matchSegmentSuffix(id)
+    const seg = matchSegmentSuffix(catalogId)
     if (seg === undefined) {
       out.push(parsed)
       continue
@@ -809,6 +883,34 @@ function positiveIntField(value: unknown): number | undefined {
   return Math.round(value)
 }
 
+/**
+ * 无 `displayName` 条目的显示名合成（2026-12-03 新增）。
+ *
+ * ## 为什么需要
+ *
+ * 上游把 3.8 Flash 换成 `gemini-3.8-flash-tiered`、4 系新模型
+ * `gemini-4-hydrogen-sonar` 上架时都**没给 displayName**，而这两个恰恰是
+ * 当前唯一可用的旗舰/新模型（逐 id 推理探针 200）。旧解析器按 displayName
+ * 一刀切丢弃 ⇒ 目录里只剩老模型，渠道表现为失效。
+ *
+ * ## 规则（只用 id 里已有的信息，不编造型号）
+ *
+ * - `-tiered` 是**功能后缀**（自适应档），不属名字 → 剥掉；
+ * - 按 `-` 分段，拉丁词首字母大写，数字段原样保留；
+ * - `gemini` → `Gemini`（与上游其余条目的写法一致）。
+ *
+ * 例：`gemini-3.8-flash-tiered` → `Gemini 3.8 Flash`；
+ *     `gemini-4-hydrogen-sonar` → `Gemini 4 Hydrogen Sonar`。
+ */
+export function synthesizeDisplayName(id: string): string {
+  const base = id.endsWith('-tiered') ? id.slice(0, -'-tiered'.length) : id
+  return base
+    .split('-')
+    .filter((word) => word.length > 0)
+    .map((word) => (/^\d/.test(word) ? word : word[0].toUpperCase() + word.slice(1)))
+    .join(' ')
+}
+
 /** 档位 id 归一（未知/缺省一律 medium，同原版 `EffortToTier` 默认分支）。 */
 export function antigravityEffortToTier(effort: string | undefined): AntigravityTier {
   if (effort === 'low' || effort === 'medium' || effort === 'high' || effort === 'tiered') {
@@ -920,13 +1022,14 @@ export function antigravityModelSpec(modelId: string, effort?: string, maxOutput
       { status: 404 },
     )
   }
-  // 静态兜底表的裸主模型 / 分段合并后的目录条目：档位后缀走档位表。
-  // （合并条目的 id 就是裸名 `gemini-3.8-flash`，与静态表同名同路径；
-  // 远端原始分段名 `-medium/-low/-high` 落到下面的原样透传。）
-  if (modelId === ANTIGRAVITY_UPSTREAM_FLASH) {
+  // 静态兜底表的裸主模型 / 分段合并后的目录条目：**档位不再拼进名字**。
+  // 2026-12-03 起上游只认 `gemini-3.8-flash-tiered`（裸名与 -low/-medium/-high
+  // 全部 404，见 {@link ANTIGRAVITY_WIRE_FLASH}）；用户的档位只落到
+  // `thinkingConfig.thinkingBudget`，名字保持一个。
+  if (modelId === ANTIGRAVITY_UPSTREAM_FLASH || modelId === ANTIGRAVITY_WIRE_FLASH) {
     const tier = antigravityEffortToTier(effort)
     return {
-      upstream: `${ANTIGRAVITY_UPSTREAM_FLASH}-${tier}`,
+      upstream: ANTIGRAVITY_WIRE_FLASH,
       tier,
       thinkingBudget: antigravityThinkingBudget(tier),
       includeThoughts: true,

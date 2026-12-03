@@ -21,6 +21,8 @@ exitIfDirectRun(import.meta.url, 'antigravity-model-catalog-test')
 
 /** 上游 fetchAvailableModels 实测响应的关键切片（2026-11-01 抓包）。 */
 const UPSTREAM_SLICE = {
+  // 顶层点名单（真实响应里 `tieredModelIds` 是**对象**：{flashLite, flash, pro}）
+  tieredModelIds: { flash: ['gemini-3.8-flash-tiered'], pro: ['gemini-3.8-flash-tiered'] },
   models: {
     tab_jump_flash_lite_preview: { maxTokens: 16384, maxOutputTokens: 4096 },
     'chat_23310': { maxTokens: 32768 },
@@ -44,7 +46,13 @@ const UPSTREAM_SLICE = {
       supportsImages: true, maxTokens: 1048576, maxOutputTokens: 65536,
       quotaInfo: { remainingFraction: 0.85 },
     },
-    'gemini-3.8-flash-tiered': { supportsThinking: true, supportsImages: true, recommended: true, maxTokens: 1048576, maxOutputTokens: 65536 },
+    // 2026-12-03 真实形态：tiered **没有 displayName**，只在顶层 `tieredModelIds`
+    // 里被点名（这里连 quotaInfo 一起给上，两条「仍收录」的判据各自可测）。
+    'gemini-3.8-flash-tiered': {
+      supportsThinking: true, supportsImages: true, recommended: true,
+      maxTokens: 1048576, maxOutputTokens: 65536,
+      quotaInfo: { remainingFraction: 0.7 },
+    },
     'claude-sonnet-4-6': {
       displayName: 'Claude Sonnet 4.6 (Thinking)', recommended: true, supportsThinking: true, thinkingBudget: 1024,
       supportsImages: true, maxTokens: 250000, maxOutputTokens: 64000,
@@ -89,12 +97,16 @@ export async function verifyAntigravityModelCatalog() {
   const merged = byId.get('gemini-3.8-flash')
   assert.notEqual(merged, undefined, '合并后的 gemini-3.8-flash 必须存在')
   assert.equal(merged.name, 'Gemini 3.8 Flash')
-  assert.deepEqual([...merged.effortOptions], ['low', 'medium', 'high'], '合并条目档位下拉无 tiered')
+  assert.deepEqual([...merged.effortOptions], ['low', 'medium', 'high', 'tiered'],
+    '合并条目档位下拉 = 分段三档 + tiered（tiered 归一后并入同一个裸名条目）')
   assert.equal(merged.maxTokens, 65536)
   assert.equal(merged.contextWindow, 1048576)
   assert.equal(merged.supportsImage, true)
   assert.equal(merged.remainingFraction, 0.6, 'remainingFraction 取族内最小（最保守）')
-  assert.equal(byId.has('gemini-3.8-flash-tiered'), false, 'tiered 无 displayName，不进目录')
+  // 2026-12-03：`-tiered`（无 displayName）不再被丢弃，而是**归一成裸名**并入
+  // 同一个目录 id（线缆名在 antigravityModelSpec 里反变换回去）。
+  assert.equal(byId.has('gemini-3.8-flash-tiered'), false, 'tiered 归一成裸名，不单独占一个 id')
+  assert.ok(merged.effortOptions.includes('tiered'), 'tiered 归一后档位表仍是含自适应的超集')
 
   // 非分段模型原样保留
   assert.equal(byId.get('gemini-2.5-pro')?.name, 'Gemini 2.5 Pro')
@@ -218,6 +230,46 @@ export async function verifyAntigravityModelCatalog() {
     }
   }
 
+  // ── 2g. 2026-12-03 事故回归：无 displayName 的 `-tiered` + `disabled` 条目 ──
+  // 真实上游形态（当天抓包）：主模型只剩 `gemini-3.8-flash-tiered`（无 displayName、
+  // 只在 tieredModelIds 里被点名），claude 两条带 displayName 却 `disabled: true`。
+  const december = parseGeminiAvailableModels({
+    tieredModelIds: {
+      flashLite: ['gemini-3.5-flash-lite'],
+      flash: ['gemini-3.8-flash-tiered'],
+      pro: ['gemini-3.8-flash-tiered'],
+    },
+    models: {
+      'gemini-3.8-flash-tiered': {
+        supportsThinking: true, supportsImages: true, maxTokens: 1048576, maxOutputTokens: 65536,
+        quotaInfo: { remainingFraction: 1 },
+      },
+      'gemini-4-hydrogen-sonar': {
+        supportsThinking: true, supportsImages: true, maxTokens: 1048576, maxOutputTokens: 65536,
+        quotaInfo: { remainingFraction: 1 },
+      },
+      'claude-sonnet-5-5-disabled': {
+        displayName: 'Claude Sonnet 5.5', disabled: true, supportsThinking: true,
+        maxTokens: 1000000, maxOutputTokens: 128000, quotaInfo: { remainingFraction: 1 },
+      },
+      'gemini-3-flash': {
+        displayName: 'Gemini 3 Flash', supportsThinking: true, maxTokens: 1048576, maxOutputTokens: 65536,
+      },
+      tab_jump_flash_lite_preview: { maxTokens: 16384 },
+    },
+  })
+  const decById = new Map(december.map((item) => [item.id, item]))
+  assert.equal(december.length, 3, '只收 tiered / 4-hydrogen / 3-flash 三条')
+  assert.equal(decById.get('gemini-3.8-flash')?.name, 'Gemini 3.8 Flash',
+    '无 displayName 的 tiered 归一成裸名并按 id 合成显示名')
+  assert.equal(decById.get('gemini-4-hydrogen-sonar')?.name, 'Gemini 4 Hydrogen Sonar',
+    '无 displayName 的新模型也要收录（按 id 合成名字）')
+  assert.equal(decById.has('claude-sonnet-5-5-disabled'), false,
+    '上游 disabled=true 的条目不得进目录（调用恒 404）')
+  assert.equal(decById.has('tab_jump_flash_lite_preview'), false, '占位 id 仍挡')
+  const speculative = parseGeminiAvailableModels({ models: { 'gemini-9-unknown': { maxTokens: 1024 } } })
+  assert.equal(speculative.length, 0, '无名字、无配额、也未被点名的条目仍不收（防噪音）')
+
   // ── 3. 剩余额度 ──
   assert.equal(byId.get('claude-sonnet-4-6')?.remainingFraction, 0.85)
   assert.equal(byId.get('gpt-oss-120b-medium')?.remainingFraction, 0.455)
@@ -244,7 +296,12 @@ export async function verifyAntigravityModelCatalog() {
     'high 档 10k > 8192 时也钳')
   assert.equal(antigravityModelSpec('claude-sonnet-4-6', 'high', 100_000).thinkingBudget, 10_000,
     'maxOutputTokens 足够大时预算原样')
-  assert.equal(antigravityModelSpec('gemini-3.8-flash', 'high').upstream, 'gemini-3.8-flash-high')
+  assert.equal(antigravityModelSpec('gemini-3.8-flash', 'high').upstream, 'gemini-3.8-flash-tiered',
+    '2026-12-03 起主模型线缆名恒为 -tiered（裸名/-low/-high 全部 404）')
+  assert.equal(antigravityModelSpec('gemini-3.8-flash', 'high').thinkingBudget, 10_000,
+    '档位只改 thinkingBudget，不再拼进模型名')
+  assert.equal(antigravityModelSpec('gemini-3.8-flash-tiered', 'low').upstream, 'gemini-3.8-flash-tiered',
+    '线缆名直接传进来也归一到同一个上游名')
   assert.equal(antigravityModelSpec('gemini-2.5-pro').upstream, 'gemini-2.5-pro')
   assert.throws(() => antigravityModelSpec('not-a-model'), /不在本 provider 目录中/)
 
