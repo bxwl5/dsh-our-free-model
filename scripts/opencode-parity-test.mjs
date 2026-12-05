@@ -257,12 +257,19 @@ try {
   env.addOpencodeEnvironment(tilde, anonymous)
   check('a ~ path is expanded to an absolute one', /^ {2}Working directory: \/home\/kuye\/proj$/m.test(tilde.messages[0].content), true)
 
-  // A directory that really is a git repository is said to be one, and its
-  // working directory is the stated path byte for byte.
-  const here = { messages: [{ role: 'user', content: `<cwd>${process.cwd()}</cwd>` }] }
+  /**
+   * 一个**确定**是 git 仓库的目录：用本测试文件自己所在的仓库根，而不是
+   * `process.cwd()`（2026-12-06 审查 P2）。
+   *
+   * 原写法依赖「从仓库根启动」，`test-all.mjs` 恰好满足；但单独跑这个套件、
+   * 或从别处 spawn 时 `cwd` 未必是 git 仓库，于是 `Is directory a git repo: yes`
+   * 这条会**假红**（与代码无关的失败）。改用 `import.meta.url` 推导，位置恒定。
+   */
+  const repoRoot = fileURLToPath(new URL('..', import.meta.url))
+  const here = { messages: [{ role: 'user', content: `<cwd>${repoRoot}</cwd>` }] }
   check('the block is added for a real directory', env.addOpencodeEnvironment(here, anonymous), true)
   check('a git repository is reported as one', /^ {2}Is directory a git repo: yes$/m.test(here.messages[0].content), true)
-  check('the directory is the stated path', /^ {2}Working directory: (.+)$/m.exec(here.messages[0].content)?.[1], process.cwd())
+  check('the directory is the stated path', /^ {2}Working directory: (.+)$/m.exec(here.messages[0].content)?.[1], repoRoot)
 
   // The channel's own system prompt rides the top-level `system` field; it is not
   // a system *message*, so the block goes into one of those.

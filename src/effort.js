@@ -111,8 +111,21 @@ export function budgetFor(level, model, requested, fallback) {
   // settings page's own cleared input — `Number('') || 0` — reached the wire as
   // `min(model capacity, 0)`, and every turn of every model silently came back
   // clamped to `MIN_BUDGET`.
+  /**
+   * ⚠️ 兜底必须与 `channel-catalog.js` 的 `FALLBACK_MAX_OUTPUT` 同值
+   * （**128000**），不是写死的 32768（2026-12-06 审查 P2）。
+   *
+   * 项目在 2026-11-29 把「未知输出上限」的兜底统一抬到 128000（catalog /
+   * adapter / combos 全用那个常量），这里漏改 ⇒ **目录里 maxOutput 缺失的
+   * 模型**在预算这一层被砍到 32768，同一份目录在两处得到两个答案，而用户
+   * 吃到的是更小的那个（长回复更容易被 `length` 截断）。
+   *
+   * 不直接 import 那个常量：`effort.js` 是零依赖纯模块（只吃入参、便于单测与
+   * 前端复用），引入 `channel-catalog.js` 会把它拖进文件系统依赖。改由
+   * `scripts/effort-test.mjs` 里的漂移守卫断言两者相等。
+   */
   const capacity = Math.min(
-    model?.maxOutput ?? 32768,
+    model?.maxOutput ?? 128_000,
     usableTokens(requested),
     usableTokens(fallback),
   )

@@ -1022,7 +1022,7 @@ try {
   })
 
   // ── 周期唤醒（2026-12-04 用户要求：不止 1 轮，每 6 小时一次） ──
-  await check('周期唤醒：每 6 小时一轮，跳过 qoder / qodercn / zcode，stop 与关开关都会取消', async () => {
+  await check('周期唤醒：每 6 小时一轮，覆盖全量渠道（不裁剪），stop 与关开关都会取消', async () => {
     const h = harness({
       providers: ['buddy', 'qoder', 'qodercn', 'zcode', 'codearts'],
       responses: {},
@@ -1034,19 +1034,38 @@ try {
     assert.notEqual(periodic, undefined, '周期枪间隔必须是 6 小时')
     assert.equal(ac.AUTO_CHECKIN_PERIODIC_INTERVAL_MS, 6 * 3_600_000, '常量 = 6 小时')
 
-    // 过滤器是纯函数，直接验判据（不必真等 6 小时）
+    /**
+     * ★★ 2026-12-06 审查 P0 修复：周期轮**不再裁剪** qoder / qodercn / zcode。
+     *
+     * 原设计（12-04）把它们滤掉，理由是「各有单独定时器，按 6 小时硬跑只会白打
+     * 上游」。实测这句话不成立，而且裁剪本身制造了串漏签（三条叠加路径见
+     * `auto-checkin.ts` 里 `AUTO_CHECKIN_PERIODIC_EXEMPT_PROVIDERS` 的注释）。
+     * 现在「该不该跑」完全由 `nextAttemptAt` 的 per-provider 判据决定 ——
+     * 本用例断言：**全量渠道**都进入本轮，但真正打到上游的只有到点的那几个。
+     */
     assert.deepEqual(
       [...ac.periodicProviderFilter(['buddy', 'qoder', 'qodercn', 'zcode', 'codearts'])],
-      ['buddy', 'codearts'],
-      '周期唤醒跳过 qoder / qodercn / zcode（它们各有单独定时器）',
+      ['buddy', 'qoder', 'qodercn', 'zcode', 'codearts'],
+      '⚠️ periodicProviderFilter 已废弃为恒等函数（不再豁免任何渠道）',
     )
-    assert.deepEqual([...ac.periodicProviderFilter(['qoder'])], [], '只剩被豁免的渠道时周期轮什么都不跑')
 
-    // 真的点一次周期枪：只打非豁免渠道
+    /**
+     * 关键行为断言：09:00 这一轮里，zcode 在窗口外（`nextAttemptAt` 返回 19:00），
+     * 所以**不该**打上游；qoder 家族此刻可以问（10:00 前那一轮会得到 stale，
+     * 由后续补跑在 10:00 再问）。于是本条只验「zcode 没被白打」这个原设计想
+     * 保护的东西 —— 它由判据保证，不靠裁剪渠道表。
+     */
     h.calls.length = 0
     periodic.fn()
     await h.engine.runIfDue()
-    assert.deepEqual([...h.calls].sort(), ['buddy', 'codearts'], '周期轮只打非豁免渠道')
+    assert.equal(
+      h.calls.includes('zcode'), false,
+      '⚠️ zcode 在窗口外不打上游 —— 靠 nextAttemptAt 判据（不靠裁剪渠道表）',
+    )
+    assert.deepEqual(
+      [...h.calls].sort(), ['buddy', 'codearts', 'qoder', 'qodercn'],
+      '其余渠道照常跑（qoder 家族 10:00 前得到 stale，稍后补跑）',
+    )
     assert.equal(
       h.scheduled.filter((slot) => slot.ms === ac.AUTO_CHECKIN_PERIODIC_INTERVAL_MS).length >= 2,
       true,
@@ -1067,6 +1086,148 @@ try {
     assert.notEqual(periodic, undefined)
     await h.engine.setEnabled(false)
     assert.equal(periodic.cancelled, true, 'setEnabled(false) 取消周期枪')
+  })
+
+  /**
+   * ★★ 2026-12-06 审查 P1 修复的回归钉子：**关掉再打开开关必须补回周期枪**。
+   *
+   * 缺陷原貌：`armPeriodic()` 的唯一调用点是 `start()`，而 `setEnabled(false)`
+   * 会 cancel 掉它 ⇒ 「关一次再开」之后周期唤醒**永久消失**（直到进程重启）。
+   * 界面开关仍显示「开」、`state().enabled` 也是 true，用户毫无察觉，但机器已经
+   * 失去跨天自动签到能力 —— 静默退化，比彻底坏掉更难发现。
+   *
+   * 同一条路径还覆盖「启动前就已关掉开关」：那时 `start()` 里的 `armPeriodic()`
+   * 因 `!doc.enabled` 直接 return，之后用户再打开必须能补上。
+   */
+  await check('⚠️ 关掉再打开开关必须补回周期枪（否则静默失去跨天自动签到）', async () => {
+    const h = harness({ providers: ['buddy'], responses: {}, now: at0900 })
+    h.engine.start()
+    const before = h.scheduled.filter((slot) => slot.ms === ac.AUTO_CHECKIN_PERIODIC_INTERVAL_MS && !slot.cancelled)
+    assert.equal(before.length, 1, 'start() 后有一枪周期')
+
+    await h.engine.setEnabled(false)
+    assert.equal(
+      h.scheduled.filter((slot) => slot.ms === ac.AUTO_CHECKIN_PERIODIC_INTERVAL_MS && !slot.cancelled).length,
+      0,
+      '关掉后周期枪被取消',
+    )
+
+    await h.engine.setEnabled(true)
+    assert.equal(
+      h.scheduled.filter((slot) => slot.ms === ac.AUTO_CHECKIN_PERIODIC_INTERVAL_MS && !slot.cancelled).length,
+      1,
+      '⚠️ 重新打开必须补回周期枪 —— 否则这台机器再也跨不了天（回归钉子）',
+    )
+  })
+
+  await check('⚠️ 启动前开关是关的、启动后再打开，同样要补回周期枪', async () => {
+    // `sanitizeAutoCheckin` 只认显式 false ⇒ 用 initial 造一份「启动时就关着」的文档。
+    const h = harness({
+      providers: ['buddy'],
+      responses: {},
+      now: at0900,
+      initial: { enabled: false },
+    })
+    h.engine.start()
+    assert.equal(
+      h.scheduled.filter((slot) => slot.ms === ac.AUTO_CHECKIN_PERIODIC_INTERVAL_MS && !slot.cancelled).length,
+      0,
+      '启动时开关关着 ⇒ 不排周期枪（armPeriodic 因 !doc.enabled 早退）',
+    )
+    await h.engine.setEnabled(true)
+    assert.equal(
+      h.scheduled.filter((slot) => slot.ms === ac.AUTO_CHECKIN_PERIODIC_INTERVAL_MS && !slot.cancelled).length,
+      1,
+      '⚠️ 之后再打开必须补上（这条路径曾经永远补不上）',
+    )
+  })
+
+  /**
+   * ★★ 2026-12-06 审查 P1 修复的回归钉子：**窗口枪不能因为在飞轮而被吞掉**。
+   *
+   * 缺陷原貌：`inflight` 是整轮去重，`runIfDue()` 撞上在飞的轮时 `return inflight`
+   * 把别人的 promise 交回去 —— 窗口枪本身**完全不跑**。而它 fire 时已把
+   * `windowTimer` 置空（那一枪不存在了），周期轮收尾的 `scheduleWindowWake` 又因
+   * 「已在窗口内」不再排任何枪 ⇒ zcode 当天必然漏签。
+   * `armPeriodic` 相位固定 6 小时，6h 对 24h 每 4 轮撞一次，是**周期性必然**事件。
+   *
+   * 修法：承载「某个渠道到点了」的枪（窗口枪 / 补跑枪）用
+   * `runIfDue({ afterInflight: true })`，在在飞轮结束后**再跑一轮自己的**。
+   */
+  await check('⚠️ 窗口枪撞上在飞的轮时不得被吞：结束后要补跑一轮', async () => {
+    /**
+     * 真实形态（`inflight` 整轮去重缺陷），必须满足两个条件才能**区分**两条路径：
+     *
+     * 1. 第一轮**必须还在飞**（上游卡住）——否则窗口枪到来时 `inflight` 已是 null，
+     *    两条路径行为相同，测不出来；
+     * 2. 第一轮的渠道表**必须不含 zcode**——否则第一轮放行后会自己遍历到 zcode，
+     *    修复前后 zcode 都被打到，同样测不出来。
+     *
+     * 第 2 条正是 12-04~12-06 线上的真实形态：周期轮裁掉了 zcode/qoder，
+     * 于是窗口枪是 zcode 当天**唯一**的唤醒机会。它被 `return inflight` 吞掉后，
+     * 周期轮收尾的 `scheduleWindowWake` 又因「已在窗口内」不排枪 ⇒ 当天必然漏签。
+     *
+     * 本用例用「第一轮只带 codearts」复刻那个形态：zcode 只可能由窗口枪那一轮跑到。
+     */
+    let release
+    const gate = new Promise((resolve) => { release = resolve })
+    const rounds = []
+    const scheduled = []
+    const clock = { ms: Date.parse('2026-10-26T19:40:00+08:00') }
+    const store = memoryStore({})
+    let gated = false
+    let firstRound = true
+    const engine = ac.createAutoCheckin({
+      store,
+      // 第一轮只列 codearts（复刻「周期轮裁掉了 zcode」）；之后全量。
+      listProviderIds: async () => (firstRound ? ['codearts'] : ['codearts', 'zcode']),
+      claim: async (provider) => {
+        rounds.push(provider)
+        if (!gated && provider === 'codearts') { gated = true; firstRound = false; await gate }
+        return claimed()
+      },
+      now: () => clock.ms,
+      schedule: (fn, ms) => { const slot = { fn, ms, cancelled: false, cancel() { slot.cancelled = true } }; scheduled.push(slot); return slot },
+      warn: () => {},
+    })
+
+    const running = engine.runIfDue()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    assert.deepEqual(rounds, ['codearts'], '第一轮卡在 codearts，且它的渠道表里没有 zcode')
+
+    const windowWake = engine.runIfDue({ afterInflight: true })
+    release()
+    await Promise.all([running, windowWake])
+
+    assert.equal(
+      rounds.includes('zcode'), true,
+      '⚠️ zcode 必须被窗口枪那一轮打到 —— 修复前 `return inflight` 让它一次都没跑（回归钉子）',
+    )
+  })
+
+  await check('普通调用撞上在飞轮仍然只返回同一个 promise（去重语义未被改坏）', async () => {
+    let release
+    const gate = new Promise((resolve) => { release = resolve })
+    let entered = false
+    const scheduled = []
+    const store = memoryStore({})
+    const engine = ac.createAutoCheckin({
+      store,
+      listProviderIds: async () => ['buddy'],
+      claim: async () => {
+        if (!entered) { entered = true; await gate }
+        return claimed()
+      },
+      now: () => at0900,
+      schedule: (fn, ms) => { const slot = { fn, ms, cancelled: false, cancel() { slot.cancelled = true } }; scheduled.push(slot); return slot },
+      warn: () => {},
+    })
+    const first = engine.runIfDue()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    const second = engine.runIfDue()
+    assert.equal(second, first, '没有 afterInflight ⇒ 直接复用同一个 promise（既有去重契约）')
+    release()
+    await Promise.all([first, second])
   })
   // ── 跳过今日已有结论的账号（2026-12-04 用户要求） ──
   await check('settledAccountIds 只收 claimed / already-claimed / extended（failed 仍要重试）', async () => {

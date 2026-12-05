@@ -5767,9 +5767,25 @@ window.__ModuleLoader__.load({
         try {
           const limit = Number(stickyLimit)
           await onSave({
-            // 自定义 ID 为空 ⇒ 不带 id 字段，后端按名称自动派生（老行为）。
-            // 非空 ⇒ 原样上送（后端 `customComboId` 校验，非法会被归一回派生值）。
-            ...(typeof customId === 'string' && customId.trim() !== '' ? { id: 'combo:' + customId.trim().toLowerCase() } : {}),
+            /**
+             * ★★ 2026-12-06 审查 P1：空值必须**显式保留原 id**，不能省略这个字段。
+             *
+             * 旧写法「空 ⇒ 不带 id」依赖「后端按名称派生」，但那条规则只在**新建**时
+             * 合理。编辑既有链时把 id 省掉，后端会按（可能已改过的）`name` 重新派生：
+             *   - 中文名走 `comboId()` 的 `u-<sha256[:16]>` 分支 ⇒ `name` 一变 ID 就变；
+             *   - 拉丁名跟着 slug 变（`primary-lane` → `primary-lane-2`）。
+             * 后果：用户只改了一下链路名字，正在用旧 ID 的客户端（Cherry Studio /
+             * curl / SDK）**立刻 404**，而 toast 只说「已保存」——
+             * `routing.renamedBody` 那条「ID 已改为…」的提示也永远不触发
+             * （`save` 里 `originalId === row.id` 判不出改名）。静默失效最伤人。
+             *
+             * 现在与独立端 `routing.tsx:357` 同款语义：非空 ⇒ 用用户填的；
+             * 空 ⇒ 原样带回 `chain.id`（新建时 `chain.id` 就是 `undefined`/空，
+             * 于是仍然走后端派生，老行为不变）。
+             */
+            id: (typeof customId === 'string' && customId.trim() !== '')
+              ? 'combo:' + customId.trim().toLowerCase()
+              : (typeof chain?.id === 'string' ? chain.id : undefined),
             name,
             models: members,
             strategy,

@@ -41,26 +41,44 @@ export function ChannelBrowser({ rpc, summary }: { rpc: Rpc; summary: Summary & 
       if (mounted.current && started === sequence.current) setError((failure as Error).message)
     }
   }, [rpc])
+  /**
+   * 「签到结果」表格与「异常汇总」的实时刷新（2026-12-06 审查 P1）。
+   *
+   * 这两份数据原先**只在挂载时取一次**，点名 `onChanged` / 45 秒轮询 / 签到动作
+   * 三处刷新入口都不重读它们。症状：用户点渠道卡的「签到」→ `credits.claimAll`
+   * 成功 → 余额与 toast 都更新了，而下方「签到结果」表格仍是空的（或仍是上次
+   * 打开页面时那一轮）⇒ 用户以为没签到成功，再点一次。
+   * 插件端（`client.js` 的 `onAutoRefresh: loadAuto`）签完立刻重读台账，这里漏了。
+   *
+   * ⚠️ `mounted` 守卫 + 每次重读都重新判：RPC 可能比组件卸载慢。
+   */
+  const loadLive = useCallback(async () => {
+    const [autoAnswer, anomalyAnswer] = await Promise.all([
+      rpc('usage.autoCheckin', {}).catch(() => undefined),
+      rpc('account.anomalies', {}).catch(() => undefined),
+    ])
+    if (!mounted.current) return
+    if (autoAnswer?.autoCheckin !== undefined) setAuto(autoAnswer.autoCheckin)
+    if (Array.isArray(anomalyAnswer?.anomalies)) setAnomalies(anomalyAnswer.anomalies)
+  }, [rpc])
   useEffect(() => {
     mounted.current = true
     void reload()
-    void rpc('usage.autoCheckin', {}).then(value => {
-      if (mounted.current) setAuto(value.autoCheckin)
-    }).catch(() => {})
-    void rpc('account.anomalies', {}).then(value => {
-      if (mounted.current) setAnomalies(Array.isArray(value.anomalies) ? value.anomalies : [])
-    }).catch(() => {})
+    void loadLive()
     void rpc('account.getStrategy', {}).then(value => {
       if (mounted.current) setStrategy(value)
     }).catch(() => {})
-    const timer = setInterval(() => { void reload() }, 45000)
+    const timer = setInterval(() => { void reload(); void loadLive() }, 45000)
     return () => { mounted.current = false; sequence.current++; clearInterval(timer) }
-  }, [rpc, reload])
+  }, [rpc, reload, loadLive])
   const onChanged = useCallback(() => {
     void reload()
+    // ★ 签到 / 登录 / 删号之后要一起重读「签到结果」与「异常汇总」，
+    //   否则表格停在打开页面时那一轮（见 loadLive 的说明）。
+    void loadLive()
     window.dispatchEvent(new CustomEvent('ofm:channels'))
     summary.reload?.()
-  }, [reload, summary.reload])
+  }, [reload, loadLive, summary.reload])
   const onError = useCallback((_provider: unknown, failure: Error) => { if (mounted.current) setError(failure.message) }, [])
   const connected = providers.filter(provider => statuses?.[provider.id]?.accounts?.enabled && !statuses[provider.id].closed).length
   const accounts = Object.values(statuses ?? {}).reduce((sum, row) => sum + (row.accounts?.total ?? 0), 0)

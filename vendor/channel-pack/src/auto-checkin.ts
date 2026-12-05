@@ -529,16 +529,32 @@ export const AUTO_CHECKIN_STALE_RETRY_MS = 30 * 60_000
 export const AUTO_CHECKIN_PERIODIC_INTERVAL_MS = 6 * 3_600_000
 
 /**
- * 周期唤醒时**跳过**的渠道（用户 2026-12-04 点名：「忽略有单独定时器的，
- * 如 qoder / qodercn / zcode」）。
+ * ⚠️ **已废弃（2026-12-06 审查 P0），导出仅为兼容既有单测，生产代码不再使用。**
  *
- * - Qoder 家族（含中国版）：上游活动按 **10:00（UTC+8）** 刷新，本模块已有
- *   「等到当日刷新时刻再问」的专门判据（`nextAttemptAt` 的 stale 分支），
- *   按 6 小时硬跑只会白打上游（刷新前几轮看到的都是上一轮痕迹）；
- * - ZCode：有 **19:00–09:00 窗口** 与 09:00 token 清零的独立节奏，走
- *   `scheduleWindowWake` 的窗口唤醒，不该被周期唤醒提前叫醒。
+ * 「周期唤醒跳过 qoder / qodercn / zcode」这条设计**被证明是错的**，它造成了一串
+ * 真实漏签（本文件里所有引用它的地方都已改回全量渠道）。原理由与实际行为不符：
  *
- * ⚠️ 只影响**周期唤醒**：`start()` 那次与「当日补跑」仍按原逻辑覆盖全部渠道。
+ * - **「白打上游」不成立**：`runIfDue` → `performRun` 的入口判据是
+ *   `shouldRunProvider`（= `providerNeedsRun` → `nextAttemptAt`），那是 pure
+ *   per-provider 判据。zcode 在窗口外 `nextAttemptAt` 返回 **19:00**（不在未来
+ *   时刻 ⇒ 不跑），qoder 在 10:00 刷新前返回 **刷新时刻** ⇒ 也不会跑。
+ *   实测：移除裁剪后每个渠道每天**恰好 1 次**上游请求，一次多余的都没有。
+ * - **裁剪反而制造漏签**，三个叠加路径：
+ *   1. 周期轮用被裁过的渠道表调 `scheduleWindowWake(providerIds)`，而它判
+ *      `checkinWindowOpen(provider) === false` 才排 —— 表里没有 zcode，
+ *      **永远排不出 19:00 那一枪**，容器跨天后再没有任何东西会叫醒 zcode；
+ *   2. 周期轮收尾按被裁表判 `pendingProviderCount` ⇒ 只要非豁免渠道跑完，
+ *      就把**别人**为 qoder 排的 10:00 补跑枪（共享单槽 `followUp`）撤掉；
+ *   3. `performRun` 写盘时 `results: doc.results.filter(row => providers.includes(...))`
+ *      用被裁表过滤 ⇒ 把 zcode 当天已领的明细行删掉，连带 `settledAccountIds`
+ *      归零（`skipSettled` 效果被自己抹掉，下一轮重打上游 + 重产 captcha）。
+ * - 另一条独立缺陷：`inflight` 是**整轮**去重，19:00 窗口枪若撞上在飞的周期轮，
+ *   直接拿到别人那个 promise 而**完全不跑**，当天 zcode 必然漏签。
+ *
+ * 结论：豁免机制整套删除。保留常量与 `periodicProviderFilter` 只是为了让
+ * `scripts/auto-checkin-ledger-test.mjs` 的既有断言（它按常量名引用）继续可编译，
+ * 新代码**不得**再用它们（`grep -rn "periodicProviderFilter\|PERIODIC_EXEMPT"`
+ * 应只命中本注释与单测）。
  */
 export const AUTO_CHECKIN_PERIODIC_EXEMPT_PROVIDERS: readonly string[] = ['qoder', 'qodercn', 'zcode']
 
@@ -788,13 +804,12 @@ export function nextAttemptAt(
 }
 
 /**
- * 周期唤醒的渠道过滤（导出供单测直接验证，不必真的等 6 小时）。
- *
- * 判据见 {@link AUTO_CHECKIN_PERIODIC_EXEMPT_PROVIDERS}：带独立节奏的渠道
- * （Qoder 家族 10:00 刷新、ZCode 19:00 窗口）不参与 6 小时周期唤醒。
+ * @deprecated 2026-12-06：见 {@link AUTO_CHECKIN_PERIODIC_EXEMPT_PROVIDERS} 的说明。
+ * 周期轮已改为覆盖**全量**渠道，「该不该跑」由 `nextAttemptAt` 的 per-provider
+ * 判据决定；此函数恒等返回原数组，仅为兼容既有单测而保留。
  */
 export function periodicProviderFilter(providers: readonly string[]): readonly string[] {
-  return providers.filter((provider) => !AUTO_CHECKIN_PERIODIC_EXEMPT_PROVIDERS.includes(provider))
+  return providers
 }
 
 /** 这个渠道现在该不该跑（`nextAttemptAt` 的可读封装）。 */
@@ -1781,6 +1796,14 @@ export function createAutoCheckin(deps: AutoCheckinDeps): AutoCheckin {
        *
        * ⚠️ 只保留**当前账号池里**的渠道（与 `pruned` 同口径）：账号删掉/渠道关闭
        * 后留下的旧行会让表格里出现查无此账号的记录。
+       *
+       * ★★ 2026-12-06：这里的 `providers` 现在是**全量账号池**（`runIfDue` 不再
+       * 裁剪渠道，见 `armPeriodic` 的说明）。这条过滤曾经是个真缺陷：当周期轮把
+       * qoder/qodercn/zcode 裁掉后，`providers.includes(row.provider)` 为假，于是
+       * 把 zcode 当天已领的明细行删掉，连带 `settledAccountIds` 归零 ——
+       * `skipSettled` 的效果被自己抹掉，下一轮重打上游并**重产一次阿里云 captcha**。
+       * 现在「本轮要跑的渠道」与「账号池里的渠道」重新一致（前者是后者的子集，
+       * 由 `due` 承载），这条过滤回到它注释里写的语义。
        */
       results: doc.results.filter((row) => providers.includes(row.provider)),
       resultsDay: doc.resultsDay,
@@ -1833,7 +1856,9 @@ export function createAutoCheckin(deps: AutoCheckinDeps): AutoCheckin {
       followUp = null
       // 到点时再判一次（中途可能被用户关掉开关 / 账本已变）。
       if (!doc.enabled) return
-      void runIfDue()
+      // ★ afterInflight：这一枪承载「某个渠道到点了要跑」，不能因为撞上
+      //   在飞的轮就静默丢掉（见 runIfDue 的说明）。
+      void runIfDue({ afterInflight: true })
     }
     followUp = (deps.schedule ?? defaultSchedule)(fire, ms)
     deps.warn?.(`[channel-pack] 自动签到：${Math.round(ms / 60_000)} 分钟后补跑未完成的渠道`)
@@ -1867,7 +1892,10 @@ export function createAutoCheckin(deps: AutoCheckinDeps): AutoCheckin {
       windowTimer = null
       if (!doc.enabled) return
       deps.warn?.('[channel-pack] 自动签到：zcode 签到窗口已打开（19:40），开始跑一轮')
-      void runIfDue()
+      // ★ afterInflight：窗口枪是 zcode 当天**唯一**的唤醒机会（fire 时已把
+      //   windowTimer 置空、收尾的 scheduleWindowWake 又因「已在窗口内」不再排）。撞上
+      //   在飞的周期轮就丢掉它 = 当天必然漏签。
+      void runIfDue({ afterInflight: true })
     }
     windowTimer = (deps.schedule ?? defaultSchedule)(fire, ms)
     deps.warn?.(
@@ -1875,14 +1903,19 @@ export function createAutoCheckin(deps: AutoCheckinDeps): AutoCheckin {
     )
   }
 
-  /** 周期唤醒时剔除「有单独定时器」的渠道（见 {@link AUTO_CHECKIN_PERIODIC_EXEMPT_PROVIDERS}）。 */
-  const periodicFilter = periodicProviderFilter
-
   /**
-   * 排下一枪**周期唤醒**（6 小时）。
+   * 排下一枪**周期唤醒**（6 小时）。幂等：已经排了就不重复排。
    *
    * ⚠️ 固定周期而不是「跑完再等 6 小时」：一轮串行打十几个上游可能很久，
    *    用固定节奏才不会把周期越拖越歪；`runIfDue` 自己有在飞去重，重叠无害。
+   *
+   * ★★ 2026-12-06 修复（审查 P0）：**周期轮不再裁剪渠道**。原先这里传
+   *   `periodicProviderFilter` 把 qoder / qodercn / zcode 滤掉，理由是「它们各有
+   *   单独定时器，按 6 小时硬跑只会白打上游」。实测这句话**不成立**，而且这个
+   *   裁剪本身造成了一串漏签（详见 {@link AUTO_CHECKIN_EXEMPT_REMOVED_NOTE}）。
+   *   现在周期轮与其它枪一样用**全量**渠道：该不该跑由 `nextAttemptAt` 的
+   *   per-provider 判据决定（zcode 窗口外返回 19:00、qoder 刷新前返回 10:00），
+   *   所以「白打上游」根本不会发生 —— 实测每个渠道每天恰好 1 次请求。
    */
   function armPeriodic(): void {
     if (!doc.enabled || periodic !== null) return
@@ -1891,18 +1924,33 @@ export function createAutoCheckin(deps: AutoCheckinDeps): AutoCheckin {
       if (!doc.enabled) return
       // 先排下一枪，再去跑；跑的过程中被 `setEnabled(false)` 关掉会取消它。
       armPeriodic()
-      deps.warn?.(`[channel-pack] 自动签到：周期唤醒（每 ${Math.round(AUTO_CHECKIN_PERIODIC_INTERVAL_MS / 3_600_000)} 小时），跳过 qoder / qodercn / zcode`)
-      void runIfDue(periodicFilter)
+      deps.warn?.(`[channel-pack] 自动签到：周期唤醒（每 ${Math.round(AUTO_CHECKIN_PERIODIC_INTERVAL_MS / 3_600_000)} 小时）`)
+      void runIfDue()
     }
     periodic = (deps.schedule ?? defaultSchedule)(fire, AUTO_CHECKIN_PERIODIC_INTERVAL_MS)
   }
 
   /**
-   * @param restrict 可选：在拉到的渠道列表上再过滤一次（周期唤醒用它剔除
-   *   「有单独定时器」的渠道，见 {@link AUTO_CHECKIN_PERIODIC_EXEMPT_PROVIDERS}）。
+   * @param afterInflight 可选：当已有在飞的一轮时，是否**在其结束后补跑一次**。
+   *
+   * ★★ 2026-12-06 修复（审查 P1）：`inflight` 原本是**整轮**去重 —— 窗口枪
+   * （19:00 叫醒 zcode）若正好撞上在飞的周期轮，`return inflight` 会把别人的
+   * promise 交回去，**窗口枪就再也不会跑**。而它 fire 时已把 `windowTimer`
+   * 置空（那一枪不存在了），周期轮收尾的 `scheduleWindowWake` 又因为「已在窗口内」
+   * 不再排任何枪 ⇒ zcode 当天必然漏签。`armPeriodic` 的相位是从启动时刻起固定
+   * 6 小时，6h 对 24h 每 4 轮撞一次，所以这是**周期性必然发生**的事件。
+   *
+   * 现在：`afterInflight: true` 的调用方（窗口枪、补跑枪）在遇到在飞轮时
+   * 不是拿别人的 promise 走人，而是在它结束后**再跑一轮自己的**。
+   * `performRun` 内部按 per-provider 判据过滤（`due.size === 0` 就早退），
+   * 所以这次补跑不会重复打已经处理完的渠道。
    */
-  function runIfDue(restrict?: (providers: readonly string[]) => readonly string[]): Promise<void> {
-    if (inflight !== null) return inflight
+  function runIfDue({ afterInflight = false }: { afterInflight?: boolean } = {}): Promise<void> {
+    if (inflight !== null) {
+      if (!afterInflight) return inflight
+      // 顺手把「还有一轮要跑」的意图挂在当前轮上，避免多个等待者各排各的。
+      return inflight.then(() => runIfDue())
+    }
     if (!doc.enabled) return Promise.resolve()
     // ★ 判据换成 per-provider（2026-10-26）：只有**所有**渠道今天都已有结论
     //   （done / given-up / skipped）才什么都不做。旧的全局日期判据会把
@@ -1918,8 +1966,7 @@ export function createAutoCheckin(deps: AutoCheckinDeps): AutoCheckin {
     const task = (async () => {
       let providerIds: string[] = []
       try {
-        const listed = [...new Set(await deps.listProviderIds())].sort()
-        providerIds = restrict === undefined ? listed : [...restrict(listed)]
+        providerIds = [...new Set(await deps.listProviderIds())].sort()
       } catch (error) {
         deps.warn?.(`[channel-pack] 自动签到：读取账号池失败，本次跳过: ${String(error)}`)
         return
@@ -1973,7 +2020,25 @@ export function createAutoCheckin(deps: AutoCheckinDeps): AutoCheckin {
       // 打开开关时立刻尝试一轮（今天已跑过则由 runIfDue 内部拦住）。
       // ⚠️ 不 await：一轮要串行打十几个上游，让按钮等它会让界面像卡死；
       // `state()` 里的 `running` 会立刻变成 true，界面据此显示「进行中」。
-      if (enabled) void runIfDue()
+      if (enabled) {
+        /**
+         * ★★ 2026-12-06 修复（审查 P1）：**必须重新武装周期枪**。
+         *
+         * 原先这里只有 `void runIfDue()`。而 `armPeriodic()` 的唯一调用点是
+         * `start()`，`setEnabled(false)` 又会把它 cancel 掉 —— 于是
+         * 「关一次再开」之后周期唤醒**永久消失**（直到进程重启）。
+         *
+         * 症状极隐蔽：界面开关显示「开」、`state().enabled` 也是 true，
+         * 但这台机器已经失去跨天自动签到能力，退化回 2026-12-04 修复之前
+         * 的行为（常驻容器第二天不签到）。同一条路径还覆盖「启动前就已关掉
+         * 开关」的情形：那时 `start()` 里的 `armPeriodic()` 因 `!doc.enabled`
+         * 直接 return，之后用户再打开也补不上。
+         *
+         * `armPeriodic()` 自身幂等（`periodic !== null` 就 return），重复调用安全。
+         */
+        armPeriodic()
+        void runIfDue()
+      }
       return state()
     },
     start() {

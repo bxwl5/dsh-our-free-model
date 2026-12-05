@@ -36,7 +36,7 @@ docker run -d --name ofm \
 ```
 
 CLI 参数可以直传：镜像的 `ENTRYPOINT` 是入口脚本 `/usr/local/bin/ofm-entrypoint.sh`
-（`Dockerfile:86-87`），`CMD ["--port", "18900"]` 只是默认参数，`docker run 镜像 --lan`
+（``Dockerfile` 末尾的 `ENTRYPOINT`/`CMD``），`CMD ["--port", "18900"]` 只是默认参数，`docker run 镜像 --lan`
 会原样交给 CLI。root→node 降权 + `/data` chown 由入口脚本完成；要交互 shell 用
 `--entrypoint sh`。
 

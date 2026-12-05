@@ -499,23 +499,50 @@ export function createModelRuntime({
     emitTopology()
     return results
   }
+  /**
+   * 刷新模型可用性。
+   *
+   * @param {boolean} force - 手动「重新探测」：立即开一轮、不检查 TTL 与退避。
+   *
+   * ## ⚠️ 2026-12-06 审查 P1：这个函数的非 force 路径曾经是**死代码**
+   *
+   * 旧实现第一行是 `if (!force) return {}`（注释写「自动探测已关闭」）。但调用链
+   * 是 `refreshCatalog({probe})` → `refreshAvailability(force)`，而独立端的
+   * `service.mjs` 定时刷新恒传 `force=false`、同时把 `standaloneProbe` 当开关传进
+   * `probe`。于是：
+   *
+   *   - 用户在设置页打开「自动探测可用性」→ `probe=true` → 进到本函数 →
+   *     `!force` 成立 → **立刻 return {}**，一次探测都没发；
+   *   - `probeBackoffUntil`（429 退避）也失去所有读取点，成为只有写入的死状态；
+   *   - 日志仍会打「availability probes pause for N minutes」，排查时**主动误导**。
+   *
+   * 现在把两件事拆开（它们本来就不是一件事）：
+   *   - **要不要自动探测** = 调用方的 `probe` 参数（`standaloneProbe` /
+   *     插件侧的决定），本函数不再二次否决；
+   *   - **探测哪一个车道** = `runProbeRound(probeFreeLane)` 的参数：自动轮次
+   *     永远传 `false`（不烧免费车道额度，见 `runProbeRound` 的头注 —— 那是
+   *     2026-11-27 用户的决定，仍然成立），只有 force 才传 `true`。
+   *
+   * 于是「自动探测」重新有意义：它刷新渠道/目录侧的可用性、但不碰免费车道；
+   * 「重新探测」按钮照旧全量（含免费车道），且不退还避。
+   */
   async function refreshAvailability(force = false) {
     if (disposed) return {}
-    if (!force) return {} // 自动探测已关闭（见 runProbeRound 的头注）：不烧免费额度
     /**
      * ⚠️ **force 不退还避**（2026-11-27 修）：退避（`probeBackoffUntil`）是给
      * *自动*轮次用的节流器；这条改动曾把它套到 force 头上，于是「重新探测」按钮
      * 在 429 退避窗口里直接哑火 —— 与日志里「the reprobe button forces a round」
-     * 和「手动路径行为不变」的承诺相反。现在 `!force` 已在上一条提前返回，
-     * 自动侧根本走不到这里；force 一律立即开一轮（结果仍会刷新退避状态）。
+     * 和「手动路径行为不变」的承诺相反。
      */
-    // TTL 缓存门：非 force 且结果足够新 → 直接复用（含 in-flight 共享）。
+    // TTL 缓存门 + 429 退避门：非 force 且结果足够新 / 正在退避 → 直接复用。
     // `at` 由 runProbeRound 在每轮结束时写入，重启后从磁盘恢复，天然跨进程存活。
     if (!force) {
       const cachedAt = availability.get().at ?? 0
       if (Date.now() - cachedAt < PROBE_CACHE_TTL_MS) return {}
+      if (probeBackoffUntil > Date.now()) return {}
     }
     if (probeRound !== null) return probeRound
+    // ★ 只有 force（手动按钮）探测免费车道；自动轮次一律不碰，见函数头注。
     const round = runProbeRound(force)
     probeRound = round
     try { return await round } finally { if (probeRound === round) probeRound = null }

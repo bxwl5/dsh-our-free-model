@@ -31,7 +31,7 @@ import { externalUrl, openExternal } from './src/open-external.js'
 import { ROUTE_LABELS, ROUTE_MAIN, ROUTE_REGION } from './src/adapter.js'
 import { DATA_DIR_NAME, resolveDshHome, publicModelVisibility, validateModelVisibility, isModelHidden } from './src/store.js'
 import { isKiloEntry } from './src/catalog.js'
-import { generateKey, rankLanAddresses, startForwardServer, startLanRelay } from './src/forward.js'
+import { formatHttpUrl, generateKey, rankLanAddresses, startForwardServer, startLanRelay } from './src/forward.js'
 import { chanGatewayCredential, chanGatewayEnabled, chanGatewayPort, startChanRelay } from './src/chan-relay.js'
 import { CODE, UpstreamError } from './src/http.js'
 import { egressActive, egressFetch, outletLabel, readOutletSelection, startEgressRelay } from './src/egress.js'
@@ -441,7 +441,22 @@ let channelRosterReadAt = 0
     // 的缺省必须一致，否则这里会因为 relay.host !== host 而反复重建中继。
     const host = String(lan.host ?? '').trim() || '::'
     const port = Number.isFinite(Number(lan.port)) && Number(lan.port) > 0 ? Math.trunc(Number(lan.port)) : 0
-    if (relay !== null && wanted && forward !== null && relay.host === host && relay.port === port) return
+    /**
+     * ⚠️ 比较时必须把「回落」算进去（2026-12-06 审查 P1）。
+     *
+     * `startLanRelay` 在内核禁 IPv6 时会把绑定 host 从期望的 `::` 回落到
+     * `'0.0.0.0'`，并**如实返回实际绑定的 host**。而这里每次都从 settings 重算
+     * 期望值（缺省 `::`），于是 `relay.host ('0.0.0.0') !== host ('::')` 恒成立 ⇒
+     * 第二次同步起每次都 `close()` + 重绑。`close()` 里还有
+     * `closeAllConnections()`，正在流式输出的推理请求会被**掐断**；重建窗口内
+     * 局域网请求 ECONNREFUSED。而且每次都写一遍 settings.json。
+     *
+     * 修法：期望值是 `::` 时，实际绑成 `0.0.0.0` 算「一致」（那是环境限制，
+     * 不是用户配置变更）。不把「内核不支持 v6」这个环境事实固化进用户设置。
+     */
+    const matches = relay !== null && wanted && forward !== null && relay.port === port
+      && (relay.host === host || (host === '::' && relay.host === '0.0.0.0'))
+    if (matches) return
     if (relay === null && !wanted) return
     if (relay !== null) {
       const closing = relay
@@ -901,6 +916,14 @@ let channelRosterReadAt = 0
   const api = createApiRoutes({
     settings, stats, availability, catalog: () => modelRuntime.catalog, state, dataDir,
     hotReload: reloadFromDisk,
+    /**
+     * `managed` 安装下热重载是**被刻意停用**的（包管理器拥有字节），
+     * 路由必须同步回 409 而不是先回 202「已开始」再在后台静默失败
+     * （2026-12-06 审查 P1：界面显示成功、实际一个字节都没换）。
+     */
+    hotReloadBlocked: managed
+      ? 'managed 安装由包管理器拥有字节，热重载已停用（distribution=managed）'
+      : undefined,
     onSettingsChanged: () => syncWatcher(),
     refreshCatalog, refreshAvailability, syncForward, syncRelay, syncEgress,
     onVisibilityChanged: emitTopology,
@@ -1427,6 +1450,18 @@ function imageResolver(ctx, logger) {
   const cache = new Map()
   const MAX_IMAGE_BYTES = 8 * 1024 * 1024
   const MAX_IMAGE_CACHE = 48
+  /**
+   * 缓存**字节**总上限（2026-12-06 审查 P1）。
+   *
+   * 只按条数限（48）是危险的：单条上限 8 MB 文件 → base64 后 ≈10.7 MB 字符串，
+   * 最坏 48 × 10.7 ≈ **512 MB 常驻**，而容器推荐上限是 500 MB、V8 堆上限
+   * 288 MB —— 一旦用户连续贴一批大图（读图/改图场景很容易），必然 OOM。
+   * 现在再加一道字节闸：超过 64 MB 就逐出最旧条目，直到回到限内。
+   * 条数闸保留（它挡的是「很多小图」），两道闸取较严的那个生效。
+   */
+  const MAX_IMAGE_CACHE_BYTES = 64 * 1024 * 1024
+  /** 当前缓存占用的估算字节数（base64 字符串按 UTF-16 的 2 字节/字符会更悲观，这里按字符数算下界）。 */
+  let cacheBytes = 0
   return ref => {
     // Looked up per call, not once at apply time: this is the third instance of
     // the same cordis trap the release note describes for `webServer` and
@@ -1448,12 +1483,16 @@ function imageResolver(ctx, logger) {
       const url = `data:${media};base64,${fs.readFileSync(hostPath).toString('base64')}`
       // 超限逐出最旧条目（Map 迭代序 = 插入序），不要整表 clear ——
       // 否则第 49 张图会一次丢掉前 48 张的缓存（2026-11-01 审计）。
-      while (cache.size >= MAX_IMAGE_CACHE) {
+      // 两道闸：条数（挡「很多小图」）+ 字节总量（挡「少数大图」），取较严者。
+      while (cache.size >= MAX_IMAGE_CACHE || (cacheBytes + url.length > MAX_IMAGE_CACHE_BYTES && cache.size > 0)) {
         const oldest = cache.keys().next().value
         if (oldest === undefined) break
+        const evicted = cache.get(oldest)
         cache.delete(oldest)
+        if (typeof evicted === 'string') cacheBytes -= evicted.length
       }
       cache.set(id, url)
+      cacheBytes += url.length
       return url
     } catch (error) {
       logger.warn?.(`our-free-model: could not read image ${id} (${error?.message ?? error})`)
@@ -1547,6 +1586,11 @@ export function createApiRoutes(deps) {
       }
       // ★ 热重载按钮：先回 202 再异步换 fiber（同步会 dispose 本请求的 fiber）。
       if (method === 'POST' && routePath === '/reload') {
+        // ★ managed 安装：同步回 409。拒绝才是正确答案（见 httpError 的注释），
+        //   先回 202 再后台失败会让用户反复点、反复以为生效了。
+        if (typeof deps.hotReloadBlocked === 'string') {
+          return send(409, { error: deps.hotReloadBlocked, code: 'reload-unavailable' })
+        }
         if (typeof deps.hotReload !== 'function') return send(501, { error: 'hot reload unavailable' })
         send(202, { ok: true, note: 'hot reload started' })
         setImmediate(() => {
@@ -1780,8 +1824,15 @@ function optimizeConfig(section) {
 function clientSnippets({ forward, key, lanKey, models }) {
   const running = forward.running === true
   const base = running ? `http://127.0.0.1:${forward.port}` : 'http://127.0.0.1:<forward-port>'
+  /**
+   * ⚠️ 必须走 `formatHttpUrl`：`rankLanAddresses` 自 2026-11-22 起会返回 IPv6
+   * （中继缺省绑 `::` 双栈），而裸拼 `` `http://${addr}:${port}` `` 在 v6 上产出
+   * `http://2408:...::1:18901` —— 冒号被当成端口分隔符，**不是合法 URL**，
+   * 用户抄进浏览器必然打不开，且看不出是自己抄错了。
+   * （2026-12-06 审查 P1：`formatHttpUrl` 就是为这件事写的，但这两处消费方漏改。）
+   */
   const lanAddress = forward.lan.running === true && forward.lan.addresses.length > 0
-    ? `http://${forward.lan.addresses[0]}:${forward.lan.port}`
+    ? formatHttpUrl(forward.lan.addresses[0], forward.lan.port)
     : ''
   const shownKey = key === '' ? '<forward-key>' : key
   const shownLanKey = lanKey === '' ? '<lan-key>' : lanKey

@@ -145,7 +145,21 @@ function ChannelTools({ summary }) {
     event.target.value = ''
     if (!selected) return
     if (selected.size > 8 * 1024 * 1024) { setMessage('备份文件不能超过 8MB。'); return }
-    if (!window.confirm('导入会合并备份中的账号凭据、模型开关和积分锁定设置，确认继续吗？')) return
+    /**
+     * ⚠️ 文案必须说「整体替换」，不能写「合并」（2026-12-06 审查 P1）。
+     *
+     * 后端 `backup.import` → `account-pool.ts` 的 `replaceAll` 是
+     * `this.cache = sanitizeAccounts(accounts)` —— **整体赋值**，只有
+     * `permanentLocks`/`accountStrategy` 走「undefined 保持现值」。所以导入一份
+     * 只含 2 个账号的旧备份，会**静默抹掉**现有其余账号（凭据还在 credential
+     * store，但账号池条目没了，面板看不见、也不会被选号）。这是不可撤销的数据
+     * 操作，而旧文案给的是相反的保证。
+     */
+    if (!window.confirm(
+      '导入会【整体替换】当前的账号池、模型开关与积分锁定设置，不是合并——\n'
+      + '备份里没有的账号会从面板上消失（凭据本身仍留在凭据库）。\n\n'
+      + '建议先点「导出账号备份」留一份再继续。确认导入吗？',
+    )) return
     await run(async () => { await rpc('backup.import', { payload: JSON.parse(await selected.text()) }) })
   }
   return h('section', { className: 'ofm_hero', 'aria-label': '供应商与数据管理' },

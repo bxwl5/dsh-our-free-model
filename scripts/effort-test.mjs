@@ -58,6 +58,23 @@ check('the plugin default wins over the model capacity', budgetFor('deep', MIMO,
 check('a rung never rises above capacity', budgetFor('balanced', MIMO, undefined, 8192), 8192)
 check('and never falls below what an answer needs', budgetFor('deep', { maxOutput: 256, reasoning: true }, undefined, undefined), MIN_BUDGET)
 
+/**
+ * ★ 漂移守卫（2026-12-06 审查 P2）：`budgetFor` 里「模型没声明 maxOutput」的兜底
+ * 必须与 `channel-catalog.js` 的 `FALLBACK_MAX_OUTPUT` 同值。
+ *
+ * 历史上这里写死 32768，而项目在 2026-11-29 把统一兜底抬到 128000 ⇒
+ * **目录里 maxOutput 缺失的模型**在预算层被砍到 32768，同一份目录两处两个答案。
+ * `effort.js` 是零依赖纯模块，不 import 那个常量（避免拖进文件系统依赖），
+ * 所以用这条断言把两个数字钉在一起。
+ */
+const { FALLBACK_MAX_OUTPUT } = await import('../src/channel-catalog.js')
+check(
+  'the unknown-capacity fallback matches FALLBACK_MAX_OUTPUT',
+  budgetFor('deep', {}, undefined, undefined),
+  FALLBACK_MAX_OUTPUT,
+)
+check('and that constant is the 128 K the rest of the catalog uses', FALLBACK_MAX_OUTPUT, 128_000)
+
 // The two ways a ceiling stops being a number. The settings page's own cleared
 // input field posts `Number('') || 0`, and a 0 ceiling is not "no ceiling":
 // `min(capacity, 0)` came out as the 512-token floor on every model, while the

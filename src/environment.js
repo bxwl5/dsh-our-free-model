@@ -48,13 +48,25 @@ const STATED_DIRECTORY = [
   new RegExp(String.raw`working directory(?: is)?:?\s+\x60?${ABSOLUTE}`, 'i'),
 ]
 
-/** Text of a wire content field: a bare string, or a block list's `text` blocks. */
+/**
+ * Text of a wire content field: a bare string, or a block list's text blocks.
+ *
+ * ⚠️ 三种块名都要认（2026-12-06 审查 P1）：chat 用 `text`，Responses 的 input
+ * 用 **`input_text`**、output 用 **`output_text`**。早先只认 `text`，于是
+ * `addEnvironmentToResponses` 读**已投影**的 `input` 时永远得到空串 ⇒
+ * `statedDirectory` 恒为 `undefined` ⇒ `<env>` 块里 `Working directory` 退回
+ * 进程的 `homedir()`，而用户明明在会话里说了 `/srv/proj`。同一条缺陷还让
+ * 「input 里已经带了 `<env>` 块」的检测（`HAS_ENVIRONMENT`）永远为假。
+ *
+ * 只放宽「取文本」这一层：块的顺序、拼接换行与之前一致，调用方语义不变。
+ */
 export function textOfContent(content) {
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return ''
   const parts = []
   for (const block of content) {
-    if (block?.type === 'text' && typeof block.text === 'string') parts.push(block.text)
+    if (typeof block?.text !== 'string') continue
+    if (block.type === 'text' || block.type === 'input_text' || block.type === 'output_text') parts.push(block.text)
   }
   return parts.join('\n')
 }
