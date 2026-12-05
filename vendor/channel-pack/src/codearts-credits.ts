@@ -595,6 +595,19 @@ export async function claimCodeArtsDailyCheckin(
     return { kind: 'failed', code: -1, message: `账户信息查询失败：${infoResult.message}` }
   }
   const info = infoResult.info
+  /**
+   * ★ **领取前的余额**（2026-12-05 真实缺陷）。
+   *
+   * 用户报障「Docker 上天天显示签到成功，积分还是 337」——实测三个体验版账号
+   * 领完之后余额一分未涨（第三个账号 337.31 → 337.31）。旧实现只按活动声明的
+   * `benefitAmount` 就把结果报成 `claimed`（+100/+50），于是面板天天“成功”，
+   * 实际什么都没到账。
+   *
+   * 现在领完再读一次余额，**以实测增量**为 `credit`；增量 ≤ 0 时如实报
+   * `already-claimed` 并写明「上游已接受签到，但余额没有增加」，不再编数字。
+   * 取不到读数（接口异常/非积分账户）时退回旧口径，不因一次读失败就判失败。
+   */
+  const beforeTotal = typeof info.credit?.total === 'number' ? info.credit.total : undefined
   if (!info.isCreditPackage) {
     return {
       kind: 'inactive',
@@ -642,9 +655,35 @@ export async function claimCodeArtsDailyCheckin(
     }
   }
   if (claimed.length > 0) {
-    // 有领取成功（可能伴随个别 already-claimed）：积分是本次实际领到的和。
-    const credit = claimed.reduce((sum, o) => sum + o.credit, 0)
+    // 活动声明的额度（旧口径，作为读数拿不到时的兜底）。
+    const declared = claimed.reduce((sum, o) => sum + o.credit, 0)
+    /**
+     * ★ **实测余额增量**（见 `beforeTotal` 的说明）：领取后重新读一次
+     * `statistics/plugin`，只有余额真的涨了才算「领到」。
+     *
+     * ⚠️ 读失败 / 上游不下发 credit.total ⇒ `delta` 为 undefined，退回声明额度
+     * （不能因为一次读数失败就把一次真签到判成没领到）。
+     */
+    let delta: number | undefined
+    if (beforeTotal !== undefined) {
+      try {
+        const after = await fetchCodeArtsAccountInfoDetailed(credential, fetcher)
+        const afterTotal = after.ok ? after.info.credit?.total : undefined
+        if (typeof afterTotal === 'number') delta = Math.round((afterTotal - beforeTotal) * 100) / 100
+      } catch {
+        delta = undefined
+      }
+    }
+    if (delta !== undefined && delta <= 0 && beforeTotal !== undefined) {
+      // 上游说「领到了」，余额却没动 —— 如实说，不再显示一个没到账的 +50/+100。
+      return {
+        kind: 'already-claimed',
+        message: `上游已接受签到，但积分余额没有增加（${beforeTotal} → ${beforeTotal + delta}）；`
+          + '这通常意味着该活动的奖励不计入积分包（或已在其它客户端领过）',
+      }
+    }
     const note = claimed.find(o => o.message !== undefined)?.message
+    const credit = delta ?? declared
     return {
       kind: 'claimed',
       credit,

@@ -56,14 +56,24 @@ const activity = (id, title, { claimable = true, status = 'ENTRY', amount = 100 
 })
 
 /** 注入式 fetcher：按 URL 分流，记录 claim/confirm 的 campaignId 顺序。 */
-function fixture({ activities, claimFailures = {} } = {}) {
+function fixture({ activities, claimFailures = {}, creditRemains } = {}) {
   const claimed = []
   const confirmed = []
+  /** 余额读数序列：每次 statistics/plugin 调用取下一个（用完重复最后一个）。 */
+  let statisticsCalls = 0
+  const fetchStatistics = () => {
+    if (creditRemains === undefined || creditRemains.length === 0) return { metrics: {} }
+    const remain = creditRemains[Math.min(statisticsCalls - 1, creditRemains.length - 1)]
+    return {
+      metrics: [{ name: 'usageTotalPackageCredit', package_credit_amount: 350, package_credit_used: 12.69, package_credit_remain: remain }],
+    }
+  }
   const fetcher = async (url, options = {}) => {
     const u = String(url)
     const respond = data => new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } })
     if (u.includes('/snap-manager/v1/statistics/plugin')) {
-      return respond({ package: { is_credit_package: true, package_name_cn: '积分账户' }, metrics: {} })
+      statisticsCalls += 1
+      return respond({ package: { is_credit_package: true, package_name_cn: '积分账户' }, ...fetchStatistics() })
     }
     if (u.includes('/ops/delivery')) {
       return respond({ items: activities.map(a => ({ ...a })) })
@@ -159,6 +169,29 @@ await check('findDailyCheckinActivities 的过滤判据（标题域）', async (
   ])
   assert.deepEqual(rows.map(r => r.campaignId), ['1', '2', '3', '5'],
     '标题含 签到/每日 的都算（含赛事的），报名礼不算')
+})
+
+await check('★ 上游说领到了但余额没涨 → 如实报 already-claimed（不编 +50/+100）', async () => {
+  // 2026-12-05 真实缺陷：Docker 上天天“签到成功”，第三个账号余额一直 337.31。
+  const f = fixture({ activities: [activity('34', '每日签到领50积分', { amount: 50 })], creditRemains: [337.31, 337.31] })
+  const outcome = await claimCodeArtsDailyCheckin(credential, f.fetcher)
+  assert.equal(outcome.kind, 'already-claimed', JSON.stringify(outcome))
+  assert.match(outcome.message, /余额没有增加/)
+  assert.match(outcome.message, /337\.31/)
+})
+
+await check('★ 实测增量优先：余额 +50 才报 claimed 50（不是声明额度）', async () => {
+  const f = fixture({ activities: [activity('34', '每日签到领50积分', { amount: 50 })], creditRemains: [337.31, 387.31] })
+  const outcome = await claimCodeArtsDailyCheckin(credential, f.fetcher)
+  assert.equal(outcome.kind, 'claimed', JSON.stringify(outcome))
+  assert.equal(outcome.credit, 50, `应报实测 +50，实际 ${outcome.credit}`)
+})
+
+await check('读数拿不到（上游不下发 credit）时退回旧口径，不误判失败', async () => {
+  const f = fixture({ activities: [activity('34', '每日签到得积分', { amount: 100 })] })
+  const outcome = await claimCodeArtsDailyCheckin(credential, f.fetcher)
+  assert.equal(outcome.kind, 'claimed')
+  assert.equal(outcome.credit, 100)
 })
 
 if (failures > 0) console.error(`codearts-multi-checkin-test: ${failures} failure(s)`)

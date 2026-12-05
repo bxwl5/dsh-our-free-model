@@ -103,7 +103,7 @@ async function createLane(id, balance) {
       lane.hold.reached()
       return
     }
-    if (pathname === infoPath) res.end(JSON.stringify(info(balance)))
+    if (pathname === infoPath) res.end(JSON.stringify(info(lane.balance)))
     else if (pathname === deliveryPath) res.end(JSON.stringify({ code: 0, data: { items: [
       lane.claimWasRejected
         // 2026-11-14：真实活动条目带 title，且新判据（对齐 magpie 0.3.18）按
@@ -128,7 +128,13 @@ async function createLane(id, balance) {
         lane.claimWasRejected = true
         res.writeHead(500); res.end(JSON.stringify({ error_msg: 'fixture claim rejected' })); return
       }
-      res.end(JSON.stringify({ code: 0, data: { id: 'benefit-' + id, benefitAmount: balance } }))
+      /**
+       * 真实上游「领到就涨」：confirm 成功后余额增加声明额度。
+       * 2026-12-05 起 `claimCodeArtsDailyCheckin` 用**实测增量**判定（余额不涨就
+       * 不报 claimed），夹具因此必须真的涨 —— 否则测试模拟的是「假签到」。
+       */
+      if (pathname === confirmPath) lane.balance += lane.balance
+      res.end(JSON.stringify({ code: 0, data: { id: 'benefit-' + id, benefitAmount: lane.balance } }))
     } else throw new Error('unexpected fixture path: ' + req.url)
   })().catch(error => { lane.failure = error; res.destroy(error) }) })
   lane.server = server
@@ -198,18 +204,21 @@ function createHost(id) {
   return host
 }
 
-async function expectBalance(host, balance, route) {
+async function expectBalance(host, lane, route) {
   const result = await host.call('credits.balances', undefined, undefined, route)
   assert.equal(result.ok, true)
   assert.equal(result.value.accounts.length, 1)
-  assert.equal(result.value.accounts[0].balance?.total, balance, JSON.stringify(result))
+  assert.equal(result.value.accounts[0].balance?.total, lane.balance, JSON.stringify(result))
 }
-async function expectClaim(host, credit, route) {
+async function expectClaim(host, lane, route) {
+  // 夹具在 confirm 成功后把余额翻倍 ⇒ 实测增量 = 领取前的余额。
+  const expectedCredit = lane.balance
   const result = await host.call('credits.claimAll', undefined, undefined, route)
   assert.equal(result.ok, true)
   assert.equal(result.value.results.length, 1)
   assert.equal(result.value.results[0].outcome.kind, 'claimed', JSON.stringify(result))
-  assert.equal(result.value.results[0].outcome.credit, credit)
+  assert.equal(result.value.results[0].outcome.credit, expectedCredit, JSON.stringify(result))
+  assert.equal(lane.balance, expectedCredit * 2, '夹具必须真的入账（余额翻倍）')
 }
 
 try {
@@ -238,10 +247,13 @@ try {
     }
   })
   await check('并发查询积分与完整签到流程分别走所属出口且独立验签通过', async () => {
-    await Promise.all([expectBalance(first, a.balance), expectBalance(second, b.balance)])
-    await Promise.all([expectClaim(first, a.balance), expectClaim(second, b.balance)])
+    await Promise.all([expectBalance(first, a), expectBalance(second, b)])
+    await Promise.all([expectClaim(first, a), expectClaim(second, b)])
     for (const lane of [a, b]) {
-      assert.deepEqual(lane.seen.map(row => row.pathname), [infoPath, infoPath, deliveryPath, claimPath, confirmPath])
+      // 2026-12-05 起领取完会**再读一次余额**核实是否真的入账（实测增量口径）。
+      assert.deepEqual(lane.seen.map(row => row.pathname),
+        [infoPath, infoPath, deliveryPath, claimPath, confirmPath, infoPath],
+        '顺序：balances 的 info → claim 的 info → 活动 → claim → confirm → 复核 info')
       assert.ok(lane.seen.every(row => row.valid))
     }
   })
@@ -272,7 +284,7 @@ try {
   })
   releases.push(attachDirectFetch(async () => { defaultCalls++; throw new Error('latest global lane must not handle context RPC') }))
   await check('后挂载的全局默认出口不能劫持任一上下文', async () => {
-    await Promise.all([expectBalance(first, a.balance), expectClaim(first, a.balance), expectBalance(second, b.balance), expectClaim(second, b.balance)])
+    await Promise.all([expectBalance(first, a), expectClaim(first, a), expectBalance(second, b), expectClaim(second, b)])
     assert.equal(defaultCalls, 0)
     assert.equal(globalCalls, 0)
   })
@@ -286,8 +298,10 @@ try {
       registerChannelPackRpc(first.ctx, first.ctx.accountPool, ...auths)
       const route = first.routes.slice(offset).find(row => row.path === '/api/channel-pack')
       assert.ok(route)
-      await expectBalance(first, a.balance, route)
-      await expectClaim(first, a.balance, route)
+      // ⚠️ 必须顺序执行：夹具现在「领到就涨余额」，并发跑 balance 与 claim
+      // 会让余额读数落在翻倍前/后不定（2026-12-05 起余额不再是常量）。
+      await expectBalance(first, a, route)
+      await expectClaim(first, a, route)
       assert.equal(defaultCalls, 0)
     } finally { detach(); await network.close() }
   })
@@ -319,7 +333,7 @@ try {
           assert.deepEqual(a.seen.slice(before).map(row => row.pathname), [infoPath, deliveryPath])
         }
       } finally { a.hold = undefined }
-      await expectBalance(second, b.balance)
+      await expectBalance(second, b)
     }
   })
   await check('卸载旧上下文取消其在途请求并拒绝新请求，另一个上下文积分/签到正常', async () => {
@@ -335,8 +349,8 @@ try {
     const rejected = await first.call('credits.balances')
     assert.match(rejected.value.accounts[0].error, /签名传输已停止/)
     assert.equal(a.sent.length, before)
-    await expectBalance(second, b.balance)
-    await expectClaim(second, b.balance)
+    await expectBalance(second, b)
+    await expectClaim(second, b)
   })
   assert.equal(globalCalls, 0)
   assert.equal(defaultCalls, 0)
