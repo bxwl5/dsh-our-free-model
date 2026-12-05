@@ -4,7 +4,7 @@ import { FreeModelAdapter, ROUTE_MAIN, ROUTE_REGION } from '../adapter.js'
 import { buildCatalog, buildKiloCatalog, isKiloEntry, parseListing, reviveKiloCatalog } from '../catalog.js'
 import { buildComboCatalog, isComboEntry, normalizeCombos, pruneRotation, comboLastServed } from '../combos.js'
 import { isChannelEntry, readChannelRosters, reviveChannelCatalog, mergeChannelCatalogRows } from '../channel-catalog.js'
-import { JsonStore, SETTINGS_INITIAL, STATS_INITIAL, STATS_VERSION, migrateStats, pruneDays, recordTurn, recordUsage, isModelHidden } from '../store.js'
+import { JsonStore, SETTINGS_INITIAL, STATS_INITIAL, STATS_VERSION, STATS_KEEP_DAYS, migrateStats, pruneDays, recordTurn, recordUsage, isModelHidden } from '../store.js'
 import { STATE, detectEgress, probeCatalog } from '../probe.js'
 import { CODE, UpstreamError, getJson } from '../http.js'
 import { runModelTest, modelAvailability } from '../model-test.js'
@@ -25,8 +25,9 @@ export function createRuntimeStores({ dataDir, logger = console }) {
     throw new TypeError('dataDir must be an absolute path')
   }
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 })
-  const open = (file, initial) => new JsonStore(path.join(dataDir, file), structuredClone(initial), {
+  const open = (file, initial, options = {}) => new JsonStore(path.join(dataDir, file), structuredClone(initial), {
     log: message => logger.warn?.(message),
+    ...options,
   })
   // Seed the recommended combo only for a genuinely fresh install. Existing
   // settings files that predate combos must not gain a new advertised model
@@ -229,7 +230,14 @@ export function createModelRuntime({
     recordUsage: record => {
       if (disposed) return
       recordUsage(stats, record)
-      stats.edit(value => pruneDays(value, 120))
+      /*
+       * 只在真的超过保留天数时才裁：`pruneDays` 在没东西可裁时原样返回，
+       * 但 `stats.edit` 会先整份 structuredClone —— 每个请求都为一次 120 天
+       * 的边界检查付一份全文档拷贝，是白花的分配器压力（2026-12-05 内存审计）。
+       */
+      if (Object.keys(stats.get().days ?? {}).length > STATS_KEEP_DAYS) {
+        stats.edit(value => pruneDays(value, STATS_KEEP_DAYS))
+      }
     },
     recordTurn: record => {
       if (!disposed) recordTurn(stats, record)

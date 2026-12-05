@@ -30,6 +30,7 @@ docker run -d --name ofm \
   --network host \
   -v ofm-data:/data \
   -e TZ=Asia/Shanghai \
+  --memory 500m --memory-swap 1000m \
   --restart unless-stopped \
   ghcr.io/bxwl5/dsh-our-free-model:latest
 ```
@@ -282,8 +283,35 @@ JSON，键名一致，直接搬即可。
 
 ⚠️ 迁移前先 `docker stop ofm`，搬完再 `docker start ofm`，否则可能被运行中的实例覆盖。
 
-同一个数据目录**只能跑一个实例**（有 `service.lock`）。非正常退出后若锁还在，
-确认旧进程已停止再删锁文件。
+同一个数据目录**只能跑一个实例**（有 `service.lock`）。非正常退出后，下一个实例
+会自己回收陈旧锁：锁里记着 `pid` 与「进程启动时刻」（Linux 的
+`/proc/self/stat` 第 22 字段），启动时刻不同就说明那个 PID 已经被新进程复用 ——
+这在容器里是常态（容器里服务自己就是 PID 1，重启后还是 1），旧版本正是卡在这里
+（2026-12-05：OOM 杀掉 node 后 11 次重启全部失败）。
+
+只有**升级前遗留的旧格式锁**（没有启动时刻）无法分辨归属，仍会保守地当成活锁，
+需要人工 `rm /data/service.lock` 后再启动；升级后写出的锁都带启动时刻，不再需要手动干预。
+
+## 内存
+
+镜像自带两条内存闸门，不需要额外配置：
+
+| 闸门 | 位置 | 作用 |
+|---|---|---|
+| `NODE_OPTIONS=--max-old-space-size=192` | `Dockerfile` | V8 默认按宿主机内存算堆上限（这台 3.58 GB 的 NAS 上算出 1.84 GB），等于几乎不回收；压到 192 MB 后主线程与渠道 worker 各自的堆上限降到 288 MB，回收会提前发生 |
+| `--expose-gc` + `src/core/memory-trim.js` | `Dockerfile` / 代码 | 每 20 分钟检查一次，RSS 超过 160 MB 就做一次完整回收，把 V8 攥着的闲置页还给内核（实测一次释放 41 MB）；没有该开关的宿主上模块自动空转 |
+
+建议再给容器一个硬上限，给突发留余量：
+
+```bash
+docker update --memory 500m --memory-swap 1000m ofm
+```
+
+实测常驻 100–200 MB、峰值 RSS 207 MB；200 MB 的上限会在正常的大请求突发时被
+cgroup OOM 杀掉（2026-12-05 事故），500 MB 是安全值。`--memory-swap` 是
+「内存 + swap」总额，写 1000m 等于额外给 500 MB swap。
+
+⚠️ `--memory` 是**容器属性**，不是镜像属性：照上面的 `docker run` 重建容器时会重置。
 
 ## 升级
 

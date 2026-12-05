@@ -77,6 +77,15 @@ const suites = [
   // 现已在那个文件里加 exitIfDirectRun 守卫，这里不能再把它当套件跑（否则守卫会判失败）。
   ['channel-account-slice', 'channel-account-slice-test.mjs', []],
   ['artifact-freshness', 'artifact-freshness-test.mjs', []],
+  // 空闲内存回收（2026-12-05 线上 OOM 审计）：没有 --expose-gc 必须空转；
+  // 只在 RSS 越过 160 MB 时回收一次；失败只记 warn。定时器全部注入，零等待。
+  ['memory-trim', 'memory-trim-test.mjs', []],
+  // 用量账本写入路径：editFast 不拷贝的前提（回调必须纯构建）、4 秒合并窗口、
+  // pruneDays 未超限原样返回。曾是「每个请求 3 份全文档拷贝」的来源。
+  ['stats-store', 'stats-store-test.mjs', []],
+  // 服务锁陈旧判定：锁写着本进程 PID 就是上一代遗留。容器里服务自己就是
+  // PID 1，旧判据 kill(1,0) 永远成功 -> OOM 崩溃后再也起不来（2026-12-05）。
+  ['service-lock', 'service-lock-owner-test.mjs', []],
   ['channel-login', 'channel-login-test.mjs', []],
   // 登录方式矩阵的漂移守卫：文档 / client.js 的 login 字段 / ADOPTABLE_CHANNELS 三方一致。
   ['channel-login-methods', 'channel-login-methods-test.mjs', []],

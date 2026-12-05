@@ -32,7 +32,7 @@ const sourceFiles = [
     'egress', 'environment', 'failure', 'forward', 'http', 'image-pricing', 'kilo', 'local-optimize', 'messages', 'model-test', 'probe', 'recovery',
     'store', 'stream', 'trust', 'upstream']
     .map(name => `src/${name}.js`),
-  ...['completion', 'runtime', 'stats'].map(name => `src/core/${name}.js`),
+  ...['completion', 'memory-trim', 'runtime', 'stats'].map(name => `src/core/${name}.js`),
   'src/route/classify.js',
   ...['index', 'inject', 'prompts'].map(name => `src/token-saver/${name}.js`),
   ...['index', 'constants', 'autodetect', 'applyFilter', 'hitLine']

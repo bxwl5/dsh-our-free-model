@@ -10,6 +10,7 @@ import { isLoopbackHost } from '../../src/trust.js'
 import { isModelHidden } from '../../src/store.js'
 import { commitsAnswer, describe } from '../../src/adapter.js'
 import { createManagement, panelPasswordState } from './management.mjs'
+import { installMemoryTrim } from '../../src/core/memory-trim.js'
 import { createChannelRuntime } from './channels/runtime.mjs'
 import { createImageRoute } from './images-route.mjs'
 import {
@@ -77,6 +78,55 @@ async function acquireProcessGuard(dataDir) {
   return () => new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
 }
 
+/**
+ * 本进程的启动时刻，Linux 上是 `/proc/self/stat` 的第 22 字段（自开机起的
+ * jiffies）。用来分辨「锁就是我自己」和「锁属于复用了同一个 PID 的上一代
+ * 进程」—— 这两件事在 `kill(pid, 0)` 眼里完全一样。
+ *
+ * `/proc/self/stat` 的第二个字段是带括号的命令名，里面可以有空格与括号，
+ * 所以只能从**最后一个** `)` 之后开始数；unreadable 或非 Linux 返回 undefined。
+ *
+ * @returns {number|undefined}
+ */
+function processStartStamp() {
+  try {
+    const stat = fs.readFileSync('/proc/self/stat', 'utf8')
+    const rest = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
+    const started = Number(rest[19])
+    return Number.isSafeInteger(started) && started >= 0 ? started : undefined
+  } catch { return undefined }
+}
+
+/**
+ * 锁自称的持有进程是否**确定**已经退出。
+ *
+ * 只有 `ESRCH` 能证明进程没了；无权限、无法探测等情况一律保留原锁。
+ *
+ * 例外是「锁写着本进程的 PID」。这在容器里**必踩**：服务自己就是 PID 1，
+ * 重启后新实例仍然拿到 PID 1，`kill(1, 0)` 探的是自己、永远成功 —— 陈旧锁
+ * 于是永远无法回收，容器卡在「启动失败」的重启循环里（2026-12-05 线上事故：
+ * OOM 杀掉 node 后 11 次重启全部失败，只能人工删锁）。
+ *
+ * 分辨办法是启动时刻：同一个 PID 在不同进程里、同一个进程里始终相同。
+ *   - 启动时刻相同 → 就是本进程持有的活锁，保留（同进程重复启动仍然该拒绝）。
+ *   - 启动时刻不同 → 复用了 PID 的上一代，回收。
+ * 旧版本写的锁没有启动时刻，无从分辨，保守地当成本进程的活锁 —— 这一条
+ * 只影响「升级前遗留的锁」，升级后写出的锁都带启动时刻。
+ *
+ * @param {{pid: number, started?: number}} owner - 锁文件里记录的归属
+ * @param {{pid: number, started?: number}} [self] - 注入用，便于测试
+ * @returns {boolean} true = 可以安全回收
+ */
+export function lockOwnerExited(owner, self = { pid: process.pid, started: processStartStamp() }) {
+  const pid = owner?.pid
+  if (pid === self.pid) {
+    if (typeof self.started !== 'number' || typeof owner.started !== 'number') return false
+    return owner.started !== self.started
+  }
+  try { process.kill(pid, 0) } catch (error) { return error.code === 'ESRCH' }
+  return false
+}
+
 async function acquireServiceLock(dataDir) {
   const releaseGuard = await acquireProcessGuard(dataDir)
   const lockFile = path.join(dataDir, 'service.lock')
@@ -103,11 +153,7 @@ async function acquireServiceLock(dataDir) {
       let owner
       try { owner = JSON.parse(previous) } catch { throw error }
       if (owner?.product !== PRODUCT || !Number.isSafeInteger(owner.pid) || owner.pid <= 0) throw error
-      // 只有 ESRCH 能证明进程已经退出；无权限、PID 复用等情况均保留原锁。
-      let exited = false
-      try { process.kill(owner.pid, 0) }
-      catch (probeError) { exited = probeError.code === 'ESRCH' }
-      if (!exited) throw error
+      if (!lockOwnerExited(owner)) throw error
       const current = fs.lstatSync(lockFile)
       if (current.dev !== previousStat.dev || current.ino !== previousStat.ino ||
           fs.readFileSync(lockFile, 'utf8') !== previous) throw error
@@ -115,7 +161,7 @@ async function acquireServiceLock(dataDir) {
       lock = fs.openSync(lockFile, 'wx', 0o600)
     }
     ownedStat = fs.fstatSync(lock)
-    fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, product: PRODUCT, token }))
+    fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, product: PRODUCT, token, started: processStartStamp() }))
   } catch (error) {
     try {
       if (lock !== undefined) {
@@ -161,6 +207,7 @@ export async function startStandalone({
   let listener
   let management
   let channels
+  let memoryTrim
   let timer
   let refreshInFlight
   let closing
@@ -647,6 +694,12 @@ export async function startStandalone({
       log: message => logger.warn?.(`our-free-model standalone: ${message}`),
     })
     management.setPort(listener.port)
+    /*
+     * 空闲回收（`--expose-gc` 存在时才有动作）：每个上游调用都会留下一批
+     * 垃圾，V8 攒着不还内核 —— 容器里表现为 RSS 只涨不跌，直到撞上 cgroup
+     * 上限被 OOM 杀掉（2026-12-05）。主线程与渠道 worker 各装一个。
+     */
+    memoryTrim = installMemoryTrim({ logger, label: 'main' })
     settings.update({ standalonePort: listener.port })
     settings.flush()
     await reconcileRelay()
@@ -694,6 +747,7 @@ export async function startStandalone({
         if (closing !== undefined) return closing
         stopped = true
         clearTimeout(timer)
+        memoryTrim.stop()
         management.dispose()
         runtime.dispose()
         closing = (async () => {
@@ -720,6 +774,7 @@ export async function startStandalone({
      */
     stopped = true
     clearTimeout(timer)
+    try { memoryTrim?.stop() } catch { /* 启动失败收尾不因回收定时器中断 */ }
     const warnCleanup = (step, reason) => logger.warn?.(`our-free-model standalone: 启动失败清理 ${step} 未完成（${reason?.message ?? reason}）`)
     try { management?.dispose() } catch (disposeError) { warnCleanup('management.dispose', disposeError) }
     try { runtime?.dispose() } catch (disposeError) { warnCleanup('runtime.dispose', disposeError) }

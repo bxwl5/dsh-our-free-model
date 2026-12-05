@@ -2,6 +2,7 @@ import { parentPort, workerData } from 'node:worker_threads'
 import { createCredentials } from './credentials.mjs'
 import { attachments } from './images.mjs'
 import { toChatMessages, toToolDefs } from '../../../src/messages.js'
+import { installMemoryTrim } from '../../../src/core/memory-trim.js'
 import {
   apply, toGenerateOptions, toResponsesGenerateOptions, normalizeReasoningEffort,
   responsesReasoningEffort, normalizeMaxTokens, responsesMaxOutputTokens, markGatewayChannel,
@@ -16,6 +17,11 @@ const controllers = new Map()
 let closed = false
 const send = message => parentPort.postMessage(message)
 const logger = Object.fromEntries(['info', 'warn', 'error'].map(level => [level, message => send({ type: 'log', level, message: String(message) })]))
+/**
+ * 渠道包自己的 isolate：模型目录、凭据、上游响应都在这里进进出出，V8 同样
+ * 攒页不还内核。随进程启动装一次（`--expose-gc` 存在时才真 GC）。
+ */
+const memoryTrim = installMemoryTrim({ logger, label: 'channel-worker' })
 const credentials = createCredentials(workerData.dataDir)
 const ctx = {
   platform: { channelHome: workerData.dataDir }, credentials, logger, attachments,
@@ -191,6 +197,7 @@ parentPort.on('message', async message => {
   if (message.type === 'cancel') { controllers.get(message.id)?.abort(); return }
   if (message.type === 'close') {
     closed = true
+    memoryTrim.stop()
     for (const controller of controllers.values()) controller.abort()
     credentials.dispose()
     for (const cleanup of cleanups.reverse()) { try { await cleanup() } catch {} }

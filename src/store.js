@@ -36,10 +36,13 @@ export class JsonStore {
   /**
    * @param {string} file - absolute path
    * @param {object} initial - value used when the file does not exist yet
-   * @param {{log?: (message: string) => void}} [options] - write-failure channel;
-   *   without it a flush that cannot write (disk full, permissions) stays silent
+   * @param {{log?: (message: string) => void, flushDelayMs?: number}} [options] - write-failure channel;
+   *   without it a flush that cannot write (disk full, permissions) stays silent.
+   *   `flushDelayMs` is how long writes coalesce for; the default suits small
+   *   configuration documents, the usage ledger passes a longer one because it is
+   *   rewritten on every call.
    */
-  constructor(file, initial, { log } = {}) {
+  constructor(file, initial, { log, flushDelayMs = 800 } = {}) {
     this.file = file
     this.value = initial
     this.dirty = false
@@ -47,6 +50,7 @@ export class JsonStore {
     this.disposed = false
     this.log = log
     this.writeFailed = false
+    this.flushDelayMs = flushDelayMs
     this.load()
   }
 
@@ -89,7 +93,28 @@ export class JsonStore {
     return this.value
   }
 
-  schedule(delayMs = 800) {
+  /**
+   * Same as {@link edit}, for callbacks that **return a new value and never
+   * touch the one they were given** — no protective copy is made.
+   *
+   * `edit()` clones the whole document before running the callback, which is the
+   * right default: a callback that mutates and then throws would otherwise leave
+   * live state half-written. Usage accounting does not need that copy — it
+   * rebuilds every level it touches — and the copy is not small: the stats
+   * document is ~200 KB of JSON, cloned once per upstream call (2026-12-05
+   * memory audit on the Docker deployment). The escape hatches are deliberately
+   * two methods rather than a boolean, so the unsafe call is visible at the call
+   * site instead of being hidden in an argument.
+   */
+  editFast(mutate) {
+    if (this.disposed) return this.value
+    const next = mutate(this.value)
+    if (next !== undefined) this.value = next
+    this.schedule()
+    return this.value
+  }
+
+  schedule(delayMs = this.flushDelayMs) {
     if (this.disposed) return
     this.dirty = true
     if (this.timer !== undefined) return
@@ -315,9 +340,13 @@ export function decodeWindow(decodeMs, tokens, ok) {
 /**
  * Accumulate one completed call into the store's day/model buckets and keep a
  * bounded ring of per-call latency samples for the speed charts.
+ *
+ * Uses `editFast`: the callback rebuilds every object it touches and never
+ * mutates the state it is handed, so the protective copy would only double the
+ * allocator churn on the hottest path in the process.
  */
 export function recordUsage(stats, record) {
-  return stats.edit(state => {
+  return stats.editFast(state => {
     const day = dayKey(record.at)
     const days = { ...(state.days ?? {}) }
     const bucket = days[day] ?? { total: 0, models: {} }
@@ -423,9 +452,14 @@ function savingsSample(savings) {
   return { saved, ...Array.isArray(savings?.prompt) && savings.prompt.length > 0 ? { savedPrompt: true } : {} }
 }
 
-/** Record one user-visible turn, separately from its physical upstream attempts. */
+/**
+ * Record one user-visible turn, separately from its physical upstream attempts.
+ *
+ * `editFast` for the same reason as {@link recordUsage}: the callback only
+ * builds new objects.
+ */
 export function recordTurn(stats, record) {
-  return stats.edit(state => {
+  return stats.editFast(state => {
     const previous = state.logical ?? {}
     const models = { ...(previous.models ?? {}) }
     const row = models[record.model] ?? { turns: 0, failed: 0, recovered: 0 }
@@ -521,7 +555,13 @@ export function migrateStats(value) {
 }
 
 /** Trim day buckets older than `keepDays`, keeping the payload chart-sized. */
-export function pruneDays(state, keepDays = 120) {
+/**
+ * How many day buckets the usage ledger keeps. Exported so the caller can decide
+ * *whether* a prune is due without paying for the document copy `edit` makes.
+ */
+export const STATS_KEEP_DAYS = 120
+
+export function pruneDays(state, keepDays = STATS_KEEP_DAYS) {
   const keys = Object.keys(state.days ?? {}).sort()
   if (keys.length <= keepDays) return state
   const drop = new Set(keys.slice(0, keys.length - keepDays))

@@ -46,6 +46,16 @@ ENV NODE_ENV=production \
     OFM_PORT=18900 \
     TZ=Asia/Shanghai
 
+# 内存两条闸门，都是为「小内存容器」定的：
+#
+# 1. `--max-old-space-size=192`：V8 默认按主机内存算堆上限，这台 NAS 上算出来
+#    是 1.84 GB —— 也就是它几乎不觉得有压力，垃圾可以一直屯着不回收。压到
+#    192 MB 后主线程与渠道 worker 各自的堆上限降到 288 MB，回收会提前发生，
+#    不会等到撞上 cgroup 才由内核动手（2026-12-05 线上 OOM 事故）。
+# 2. `--expose-gc`：让 `src/core/memory-trim.js` 能把 V8 攥着的闲置页还给内核。
+#    实测一次完整回收能降 41 MB RSS；没有这个开关时该模块自动空转，不报错。
+ENV NODE_OPTIONS="--max-old-space-size=192 --expose-gc"
+
 COPY --chown=node:node src ./src
 COPY --chown=node:node packages/standalone/package.json ./packages/standalone/package.json
 COPY --chown=node:node packages/standalone/*.mjs ./packages/standalone/

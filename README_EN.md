@@ -59,10 +59,16 @@ docker run -d --name ofm \
   -v ofm-data:/data \
   -e TZ=Asia/Shanghai \
   -e OFM_PASSWORD=pick-your-own-password \
+  --memory 500m --memory-swap 1000m \
   --restart unless-stopped \
   ghcr.io/bxwl5/dsh-our-free-model:latest \
   --lan --lan-port 9981 --lan-panel
 ```
+
+Keep the two `--memory` flags: the image already caps the V8 heap at 192 MB and hands
+idle pages back to the kernel, so resident memory sits around 100–200 MB; a 500 MB
+ceiling leaves headroom for bursts (peak RSS measured at 207 MB). It runs without a
+ceiling too — it just competes worse for memory on a small NAS.
 
 Open `http://<host-ip>:9981/` and enter the `OFM_PASSWORD` you set at launch
 (**leave it unset and there is no auth at all** — anyone can get in). The key for calling

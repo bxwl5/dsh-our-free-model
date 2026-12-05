@@ -28,11 +28,17 @@ const check = (name, actual, expected) => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : ` — got ${JSON.stringify(actual)}, want ${JSON.stringify(expected)}`}`)
 }
 
-/** The smallest thing recordUsage needs: a get/edit pair over a plain object. */
+/**
+ * The smallest thing recordUsage needs: a get/edit/editFast trio over a plain
+ * object. `editFast` skips the protective copy — the accounting callbacks only
+ * rebuild objects, and `stats-store-test.mjs` pins that they never mutate their
+ * input, so the fixture keeps the same contract as the real `JsonStore`.
+ */
 const store = value => ({
   value,
   get() { return this.value },
   edit(mutate) { this.value = mutate(structuredClone(this.value)); return this.value },
+  editFast(mutate) { this.value = mutate(this.value); return this.value },
 })
 
 check('unstreamed reasoning leaves the numerator', windowTokens({ outputTokens: 422, reasoningTokens: 291 }, false), 131)

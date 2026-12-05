@@ -58,10 +58,16 @@ docker run -d --name ofm \
   -v ofm-data:/data \
   -e TZ=Asia/Shanghai \
   -e OFM_PASSWORD=换成你自己的密码 \
+  --memory 500m --memory-swap 1000m \
   --restart unless-stopped \
   ghcr.io/bxwl5/dsh-our-free-model:latest \
   --lan --lan-port 9981 --lan-panel
 ```
+
+`--memory` 那两行建议照抄：镜像里已经把 V8 堆上限压到 192 MB 并在空闲时把
+V8 攥着的页还给内核，常驻内存在 100–200 MB 之间；给 500 MB 上限是留突发余量
+（实测峰值 RSS 207 MB）。不给上限时它也能跑，只是小内存 NAS 上更容易和其它
+服务抢内存。
 
 打开 `http://<宿主机IP>:9981/`，输入启动时设的 `OFM_PASSWORD` 进入控制台
 （**不设就完全免认证**，谁都能进）。调模型用的密钥在控制台的「API 接入」页能看到，
