@@ -26,15 +26,44 @@ import { Readable } from 'node:stream'
 export const IMAGE_GENERATION_PATH = '/v1/images/generations'
 export const IMAGE_EDIT_PATH = '/v1/images/edits'
 
+/** JSON 分支（/v1/images/generations）的请求体上限。 */
 const MAX_BODY_BYTES = 32 * 1024 * 1024
+/**
+ * multipart 分支（/v1/images/edits）的请求体上限。
+ *
+ * ★★ 2026-12-06 审查 P1：**原先这一支没有任何上限**。`MAX_BODY_BYTES` 只被
+ * `readAll()` 用，而改图走的是 `readMultipart()` —— 整条流直接喂给 undici 的
+ * `formData()`，没有任何计数。实测（真实 startStandalone + 独立客户端上传，
+ * 采服务端 RSS 峰值）：
+ *
+ *       上传  8 MB → RSS +63 MB（放大 7.9×）
+ *       上传 32 MB → RSS +179 MB（5.6×）
+ *       上传 64 MB → RSS +350 MB（5.5×）
+ *       上传 100 MB → RSS 破 1 GB
+ *
+ * 而 `docs/docker.md` 推荐的容器上限是 `--memory 500m` —— **一次普通的改图请求
+ * 就能把容器打到 OOM**。这正是 12-05 那次事故的形态，且 `memory-trim` 对此无效
+ * （它回收的是垃圾，这里是活引用）。该端点还在 LAN 中继的 `RELAY_PATHS` 里，
+ * 所以任何持有 LAN key / forwardKey 的调用方都能触发。
+ *
+ * 图片本身 8–16 MB 已足够，这里取 20 MB（比单图上限宽松，容纳其它表单字段）。
+ */
+const MAX_MULTIPART_BYTES = 20 * 1024 * 1024
+/** 单张图片的字节上限（转 base64 会再放大 4/3 倍，见下）。 */
+const MAX_IMAGE_FILE_BYTES = 16 * 1024 * 1024
 
-/** 把 Node 的 IncomingMessage 读成 Buffer（带上限）。 */
-async function readAll(req) {
+/**
+ * 把 Node 的 IncomingMessage 读成 Buffer（**带上限**）。
+ *
+ * @param {import('node:http').IncomingMessage} req
+ * @param {number} [limit] 字节上限；超限抛 413
+ */
+async function readAll(req, limit = MAX_BODY_BYTES) {
   const chunks = []
   let size = 0
   for await (const chunk of req) {
     size += chunk.length
-    if (size > MAX_BODY_BYTES) throw Object.assign(new Error('请求体过大'), { statusCode: 413 })
+    if (size > limit) throw Object.assign(new Error('请求体过大'), { statusCode: 413 })
     chunks.push(chunk)
   }
   return Buffer.concat(chunks)
@@ -64,20 +93,68 @@ function parseModel(raw) {
   return { provider: text.slice(0, slash), model: text.slice(slash + 1) }
 }
 
-/** 解析 multipart（Node 22 的 Request/FormData，零依赖）。 */
+/**
+ * 解析 multipart（Node 22 的 `Request`/`FormData`，零依赖）。
+ *
+ * ★★ 2026-12-06 审查 P1：**必须自己数着读**，不能把 `req` 整条流直接交给
+ * `formData()`。理由见 {@link MAX_MULTIPART_BYTES} 的实测数据：后者没有任何
+ * 上限，100 MB 上传能把 RSS 顶破 1 GB，而容器只给 500 MB。
+ *
+ * 两道闸：
+ * 1. **`content-length` 预检** —— 声明就超限的直接 413，连读都不读（省掉整条
+ *    传输的带宽与内存）。声明缺失（chunked）时靠第 2 道兜住。
+ * 2. **流式计数** —— 一边读一边累加，超限立刻 `req.destroy()` 并抛 413。
+ *    读到的块喂给一个 `ReadableStream`，`formData()` 只看到这些块。
+ *
+ * @param {import('node:http').IncomingMessage} req
+ * @returns {Promise<FormData>}
+ */
 async function readMultipart(req) {
+  const declared = Number(req.headers['content-length'])
+  if (Number.isFinite(declared) && declared > MAX_MULTIPART_BYTES) {
+    throw Object.assign(new Error(`请求体过大（${declared} 字节，上限 ${MAX_MULTIPART_BYTES}）`), { statusCode: 413 })
+  }
   const headers = new Headers()
   for (const [name, value] of Object.entries(req.headers)) {
     if (typeof value === 'string') headers.set(name, value)
     else if (Array.isArray(value)) headers.set(name, value.join(', '))
   }
+  // 声明缺失/撒谎都靠这一道：边读边数，超限即断流。
+  let size = 0
+  let overlimit = false
+  const counted = new ReadableStream({
+    async start(controller) {
+      try {
+        for await (const chunk of req) {
+          size += chunk.length
+          if (size > MAX_MULTIPART_BYTES) {
+            overlimit = true
+            req.destroy()
+            controller.error(Object.assign(new Error(`请求体过大（超过 ${MAX_MULTIPART_BYTES} 字节）`), { statusCode: 413 }))
+            return
+          }
+          controller.enqueue(new Uint8Array(chunk))
+        }
+        controller.close()
+      } catch (error) {
+        // 客户端中途断开：把错误交给 formData() 的调用方，别吞掉。
+        if (!overlimit) controller.error(error)
+      }
+    },
+  })
   const request = new Request('http://127.0.0.1/v1/images/edits', {
     method: 'POST',
     headers,
-    body: Readable.toWeb(req),
+    body: counted,
     duplex: 'half',
   })
-  return await request.formData()
+  try {
+    return await request.formData()
+  } catch (error) {
+    // 超限时 undici 抛的是自己的解析错误，这里换成 413 让上层给出正确状态码。
+    if (overlimit) throw Object.assign(new Error(`请求体过大（超过 ${MAX_MULTIPART_BYTES} 字节）`), { statusCode: 413 })
+    throw error
+  }
 }
 
 /**
@@ -96,6 +173,20 @@ export function createImageRoute({ config, image }) {
 
     const settings = config() ?? {}
     if (!authorized(req, settings.forwardKey)) return fail(res, 401, 'missing or invalid API key', 'invalid_api_key')
+    /**
+     * ★★ 2026-12-06 审查 P1：**总开关必须管到这里**。
+     *
+     * `service.mjs` 把图片路由排在 `handleRequest` 最前面 ⇒ 它先于
+     * `src/forward.js` 里那道 `if (!settings.enabled)` 的门执行。原先这里只判
+     * 路径/方法/鉴权，于是用户关掉「推理总开关」后：
+     *   - `/v1/chat/completions` → 503（正确）
+     *   - `/v1/images/*` → **照样进渠道 worker、照样出网扣额度**（错误）
+     * 用户看到聊天变 503 会合理地认为服务已停用，实际还有一条能打上游、
+     * 能扣账号额度的路径开着。口径与 forward 完全一致。
+     */
+    if (settings.enabled === false) {
+      return fail(res, 503, 'the image listener is switched off in Our Free Model settings', 'service_unavailable')
+    }
 
     let call
     try {
@@ -106,6 +197,17 @@ export function createImageRoute({ config, image }) {
         const form = await readMultipart(req)
         const file = form.get('image')
         if (!(file instanceof Blob)) return fail(res, 400, '缺少 image 文件字段')
+        /**
+         * 单张图片的大小闸，**必须在转 base64 之前**判。
+         *
+         * `file.arrayBuffer()` 拿一份原图，`.toString('base64')` 再生成一份
+         * 4/3 倍的字符串 —— 8 MB 图 → 约 10.7 MB 常驻，两者同时存活到请求结束。
+         * 所以图片字节本身要有独立上限（20 MB 的整体请求上限挡不住「一张 18 MB
+         * 的图 + 其它字段」）。
+         */
+        if (file.size > MAX_IMAGE_FILE_BYTES) {
+          return fail(res, 413, `图片过大（${file.size} 字节，上限 ${MAX_IMAGE_FILE_BYTES}）`)
+        }
         call = {
           kind: 'edit',
           model: String(form.get('model') ?? ''),

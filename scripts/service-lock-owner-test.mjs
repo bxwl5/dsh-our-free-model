@@ -70,4 +70,25 @@ await check('不存在的 PID 判为陈旧（ESRCH 是唯一正据）', () => {
   assert.equal(lockOwnerExited({ pid: 4_194_303 }, self), true)
 })
 
+/**
+ * ★★ 2026-12-06 审查 P1：**越界 pid 也必须能回收**。
+ *
+ * `process.kill(999999999999, 0)` 抛的是 `ERR_INVALID_ARG_TYPE`（不是 ESRCH），
+ * 旧实现只认 ESRCH ⇒ 这种锁**永久无法回收**，只能人工进容器删文件 —— 与
+ * `docs/docker.md`「升级后不再需要手动干预」的承诺相反。
+ * 一个不可能存在的 pid 当然没有活进程持有锁，按陈旧处理是对的。
+ */
+await check('越界 pid（ERR_INVALID_ARG_TYPE）判为陈旧，不再需要人工删锁', () => {
+  const self = { pid: process.pid, started: undefined }
+  for (const pid of [4_194_304, 2_147_483_648, 999_999_999_999]) {
+    assert.equal(lockOwnerExited({ pid }, self), true, `pid ${pid} 应判为陈旧`)
+  }
+})
+
+await check('无权限探测（EPERM）仍然保守保留，不能误杀活锁', () => {
+  const self = { pid: process.pid, started: undefined }
+  // pid 1 在容器外通常 EPERM；若当前用户就是 root 则会成功探测 → false，两者都是「保留」。
+  assert.equal(lockOwnerExited({ pid: 1 }, self), false)
+})
+
 console.log(`${checks} service-lock checks passed`)

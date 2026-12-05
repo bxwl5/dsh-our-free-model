@@ -325,7 +325,15 @@ docker rm -f ofm && docker run -d …            # 数据在卷里，不受影�
 - **只能用 host 网络**。主服务只绑回环，bridge 网络下宿主机访问不到。
   要给局域网用请走 `--lan` / `--lan-panel`，那是有独立鉴权的中继，不是改绑定地址。
 - **`--lan-panel` 不做来源 IP 白名单**。开了之后同网段任何设备都能访问面板；
-  需要限制就配 `OFM_PASSWORD`，或在前面挡一层反代做 IP 过滤。
+  需要限制就配 `OFM_PASSWORD`。
+- ⚠️ **不要在前面加 HTTPS 反向代理**（2026-12-06 审查确认）。管理面有一道
+  同源门禁（`src/trust.js` 的 `structuralRejection`）：Host 必须是回环地址，
+  且 Origin/Referer 必须与 Host **同 scheme 同 host 同 port**。标准 nginx 配置
+  （`proxy_set_header Host $host;` + `X-Forwarded-Proto`）会让 Host 变成域名、
+  Origin 变成 `https://…` ⇒ 整个管理面（含静态页与 `POST /session`）**一律 403**，
+  连登录都进不去。唯一能通的是「剥掉 Origin/Referer + 把 Host 改写成
+  `127.0.0.1:<port>`」，那不是标准做法，别指望它。要 HTTPS 请用
+  `--lan` 推理中继 + 自己那层的 TLS 终结，或接受面板走明文内网。
 - 镜像基于 `node:22-alpine`（musl）。纯 JS 应用理论上没问题；若遇到奇怪的
   TLS/DNS 行为，把 `Dockerfile` 第一行换成 `node:22-bookworm-slim` 并把
   `apk add` 改成 `apt-get install -y --no-install-recommends` 即可。

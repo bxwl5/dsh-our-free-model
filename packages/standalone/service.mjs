@@ -123,7 +123,22 @@ export function lockOwnerExited(owner, self = { pid: process.pid, started: proce
     if (typeof self.started !== 'number' || typeof owner.started !== 'number') return false
     return owner.started !== self.started
   }
-  try { process.kill(pid, 0) } catch (error) { return error.code === 'ESRCH' }
+  try { process.kill(pid, 0) } catch (error) {
+    /**
+     * ★ 2026-12-06 审查 P1：**越界 pid 也要能回收**。
+     *
+     * `process.kill(999999999999, 0)` 抛的是 `ERR_INVALID_ARG_TYPE`（实测还有
+     * `2147483648`），不是 `ESRCH`。旧判据只认 ESRCH ⇒ 这种锁**永久无法回收**，
+     * 只能人工进容器删文件 —— 正是 12-05 事故的收尾动作。
+     *
+     * 一个**根本不是合法进程号**的 pid 当然没有活进程持有这把锁，按陈旧处理。
+     * `EPERM` 及其它错误仍保守保留（那只说明「我没权限探测」，不能证明进程死了）。
+     *
+     * ⚠️ 只放宽「pid 非法」这一种；锁内容损坏 / 结构不合法仍按既有契约
+     * **保留并拒绝启动**（见 `acquireServiceLock` 与 `scripts/desktop-test.mjs:178`）。
+     */
+    return error.code === 'ESRCH' || error.code === 'ERR_INVALID_ARG_TYPE' || error.code === 'EINVAL'
+  }
   return false
 }
 

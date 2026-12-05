@@ -554,6 +554,14 @@ export function isPanelPath(pathname) {
 
 /** Marks a request the relay produced, so a misconfigured loop is refused. */
 const RELAY_HOP_HEADER = 'x-ofm-relay-hop'
+/**
+ * 中继替面板转发时携带的**真实来源地址**（2026-12-06 审查 P1）。
+ *
+ * 专用头而非 `x-forwarded-for`：中继是本地进程，写什么就是什么；标准的
+ * `x-forwarded-for` 在公网方向可由客户端自行伪造。面板侧只在「TCP 对端是
+ * 回环」时才采用这个头，其它情况一律忽略（防伪造）。
+ */
+const RELAY_CLIENT_IP_HEADER = 'x-ofm-client-ip'
 
 /**
  * Start the optional LAN relay.
@@ -711,6 +719,23 @@ export async function startLanRelay({ config, log = () => {}, onTrace = () => {}
      * 「--lan-panel 免登录意味着同网段任何设备都能改面板」的取舍不变——
      * 它现在由 `authenticated()` 的免密码分支实现，不再靠注入。
      */
+    /**
+     * ★★ 2026-12-06 审查 P1：把**真实来源地址**透传给面板。
+     *
+     * 面板的登录限速按 `req.socket.remoteAddress` 分桶，而经中继进来的面板请求
+     * 那个地址恒为 `127.0.0.1` —— 于是 `--lan-panel` 下**所有**局域网设备共用
+     * 一个桶。实测：甲设备错 5 次 → 乙设备与本机的**正确密码**全部 429，
+     * 60 秒内所有人的管理面全灭，反复打就永久不可用。而 `--lan-panel` 恰恰
+     * 就是给手机/平板/另一台电脑用的，这也正是最容易误伤的场景。
+     *
+     * 这里只在中继替面板转发时写 `x-ofm-client-ip`（**不用**标准的
+     * `x-forwarded-for`：那个头公网方向可由客户端伪造，而中继是本地进程、
+     * 我们写什么就是什么）。面板侧只在「对端是回环」时才信它。
+     */
+    {
+      const clientAddress = String(req.socket?.remoteAddress ?? '')
+      if (clientAddress !== '') headers[RELAY_CLIENT_IP_HEADER] = clientAddress
+    }
     // 面板请求的 Cookie / Set-Cookie 原样透传 —— session 仍由面板自己管。
     delete headers[REQUEST_ID_HEADER]
     if (trace.requestId !== undefined) headers[REQUEST_ID_HEADER] = trace.requestId

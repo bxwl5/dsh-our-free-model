@@ -303,12 +303,60 @@ export function createManagement({
   }
   /** 登录页是否需要密码框。同时用于 `/auth` 这个**免认证**接口。 */
   const passwordRequired = () => panelPasswordRequired
+  /**
+   * 登录限速的「来源」：优先相信中继带来的真实地址，**但只在 TCP 对端是回环
+   * 时**（2026-12-06 审查 P1）。
+   *
+   * 背景：`--lan-panel` 下所有局域网设备的面板请求都经中继进来，
+   * `req.socket.remoteAddress` 恒为 `127.0.0.1` ⇒ 全部设备共用一个限速桶。
+   * 实测：甲设备错 5 次 → 乙设备与本机的**正确密码**全部 429。
+   * 修法：中继写 `x-ofm-client-ip`（见 `src/forward.js`），这里读它。
+   *
+   * ⚠️ 只在回环对端时才信任该头：公网/局域网直连（不经中继）的客户端
+   * 可以随意伪造这个头，若无条件采信就变成「换一个头值 = 换一个桶」，
+   * 限速被彻底绕过。
+   */
+  const sourceOf = req => {
+    const peer = normalizeSourceAddress(req.socket?.remoteAddress)
+    if (peer === '127.0.0.1' || peer === '::1') {
+      const relayed = req.headers['x-ofm-client-ip']
+      const value = typeof relayed === 'string' ? normalizeSourceAddress(relayed) : 'unknown'
+      if (value !== 'unknown' && value !== '') return value
+    }
+    return peer
+  }
   const authenticated = req => {
     // 未设密码 = 不认证任何人，也放行所有人（用户明确要求「直接不需要认证」）。
     if (!passwordRequired()) return true
     const bearer = /^Bearer (.+)$/i.exec(String(req.headers.authorization ?? ''))?.[1]
-    // 脚本 / 自动化可以用密码当 Bearer 调管理 API。
-    if (matches(bearer, panelPassword)) return true
+    /**
+     * ★★ 2026-12-06 审查 P1：`Bearer` 分支**必须计入登录限速**。
+     *
+     * 原先这条路径完全绕过 `loginThrottle`（它只挂在 `POST /session`）。
+     * 实测：用 `Authorization: Bearer <guess>` 打 `/api/management/summary`
+     * 连猜 200 次 → **200 个 401、0 个 429**，且不写任何「登录限速」warn ——
+     * 日志里连痕迹都没有。
+     *
+     * 密码是管理面唯一凭据（已与 forwardKey 分离），这条旁路等于限速不存在。
+     * 现在与 `/session` 同口径：超限直接 429，猜错计数，猜对清零。
+     * ⚠️ 只在**真的带了 Bearer** 时才计数，避免把普通的「没登录」也记成尝试。
+     */
+    if (bearer !== undefined) {
+      const source = sourceOf(req)
+      const limit = loginThrottle.check(source)
+      if (!limit.allowed) {
+        throw Object.assign(fail(429, '登录尝试过于频繁，请稍后重试'), {
+          retryAfter: Math.max(1, Math.ceil(limit.retryAfterMs / 1000)),
+        })
+      }
+      // 脚本 / 自动化可以用密码当 Bearer 调管理 API。
+      if (matches(bearer, panelPassword)) {
+        loginThrottle.reset(source)
+        return true
+      }
+      loginThrottle.fail(source)
+      logger.warn?.(`管理面 Bearer 鉴权失败：来源 ${source}`)
+    }
     pruneSessions()
     return sessions.has(cookie(req))
   }
@@ -376,7 +424,7 @@ export function createManagement({
       return
     }
     if (method === 'POST' && pathname === `${PREFIX}/session`) {
-      const source = normalizeSourceAddress(req.socket?.remoteAddress)
+      const source = sourceOf(req)
       const limit = loginThrottle.check(source)
       if (!limit.allowed) {
         /**
