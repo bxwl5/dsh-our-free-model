@@ -9,13 +9,13 @@
     },
     {
       "path": "README.md",
-      "size": 3879,
-      "sha256": "8c06be1d68c88295e0f86a7f1fee8c7634fa3154b8f2282248d29cabef771ef7"
+      "size": 4244,
+      "sha256": "0255b502ea47a1b0200a923578c5e8f50d2e4ac4cb91089f3796620b2880c6a0"
     },
     {
       "path": "README_EN.md",
-      "size": 3876,
-      "sha256": "3ff47f7a0d4aaec78ec5baecdf7c93e0f93b7cb526f6f15cfb204005b222d292"
+      "size": 4236,
+      "sha256": "a99161af65b66d26ba176216594bb9758f0ab62826c71067944c574f936f941d"
     },
     {
       "path": "adapter/dsh-llm.d.ts",
@@ -108,9 +108,14 @@
       "sha256": "796406ed3bd23effbf5190f714a90085374e868c5f855b56500d349d4df54d80"
     },
     {
+      "path": "src/core/memory-trim.js",
+      "size": 4138,
+      "sha256": "49d15111e81c42824fb263dd7eb5669361de337805944c475dcb3c362ba3885e"
+    },
+    {
       "path": "src/core/runtime.js",
-      "size": 33723,
-      "sha256": "245be64d652e40cecb86ef6dd501070b220f4197b9486f1cd2c771c2522b3e6a"
+      "size": 34191,
+      "sha256": "3e791346b31c1573be1667b1e8bfc8dd7f565f097ca21b0061b4024b69229ccf"
     },
     {
       "path": "src/core/stats.js",
@@ -214,8 +219,8 @@
     },
     {
       "path": "src/store.js",
-      "size": 23586,
-      "sha256": "d8970dd8634d7826dff76f3d88ba44e05305952364cb17ba31319e05518f0aff"
+      "size": 25383,
+      "sha256": "b1db32ca370b18e719d8b078b9fcccde4705161d6eca838219b1437996bca99c"
     },
     {
       "path": "src/stream.js",
@@ -344,8 +349,8 @@
     },
     {
       "path": "vendor/channel-pack/pack.js",
-      "size": 3187202,
-      "sha256": "279f4b28c0a7273b2fea19d70a6cc7246541bc948688004fc3f65584b6f7253c"
+      "size": 3188203,
+      "sha256": "44249e618e29a8126681b272bde753cfc7b41f27de330a37b36fa1a34abd293c"
     },
     {
       "path": "vendor/channel-pack/qoder-auth-wasm.wasm",
