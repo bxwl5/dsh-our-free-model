@@ -224,12 +224,6 @@ try {
   assert.deepEqual(unexpected.map(c => c.url), [], '创建阶段只允许设备码轮询，不允许其它上游调用')
   console.log('   （创建阶段后台轮询 ' + fetchCalls.length + ' 次，均为 deviceToken/poll）')
   console.log('qwenwork-channel: ' + checks + ' checks passed (配置/协议/解析；真实上游调用仅限登录轮询)')
-  /**
-   * ⚠️ 必须显式退出：`account.create` 起的后台登录流程带着 5 分钟轮询定时器
-   * （未 unref），不退出的话测试进程会白等几分钟才结束 —— CI 里看起来像挂死。
-   * 放在所有断言之后，不会掩盖失败。
-   */
-  process.exit(0)
 } finally {
   globalThis.fetch = savedFetch
   for (const [key, value] of savedEnvironment) { if (value === undefined) delete process.env[key]; else process.env[key] = value }
@@ -237,3 +231,14 @@ try {
   assert.equal(path.dirname(scratch), path.resolve(os.tmpdir()))
   fs.rmSync(scratch, { recursive: true, force: true })
 }
+
+/**
+ * ⚠️ 显式退出必须放在 `try/finally` **之外**（2026-12-06 审查 P1）。
+ *
+ * `account.create` 起的后台登录流程带着 5 分钟轮询定时器（未 unref），不显式
+ * 退出测试进程会白等几分钟 —— CI 里看起来像挂死。但它原先写在 `try` 块**内部**，
+ * 于是 `finally` 里的 `fs.rmSync(scratch)` 与 `hooks.deregister()` **永远不执行**：
+ * 每跑一次就泄漏一个 `/tmp/ofm-qwenwork-*`（实测跑 20 次后残留 20 个目录）。
+ * 现在清理先跑完，再退出；断言失败时照旧抛栈、不掩盖。
+ */
+process.exit(0)
