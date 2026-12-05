@@ -29,8 +29,8 @@
     },
     {
       "path": "client.js",
-      "size": 486233,
-      "sha256": "a8111da7ddc84cb97501fc9ea3c212da79b02526f8b6efb04ce33d3b9e4a34d1"
+      "size": 487332,
+      "sha256": "26a396f0cedc2a4b0410e03e5d7d6df5d7f5d4419ed169d32c14bf924edd95e2"
     },
     {
       "path": "cordis.patch.yml",
@@ -44,8 +44,8 @@
     },
     {
       "path": "index.js",
-      "size": 97099,
-      "sha256": "23de89c13d5110e1613bded46a73194663e70336fbd54d469f284d7afaccf154"
+      "size": 100454,
+      "sha256": "41e4f27bc6d33be13a9b96286591c79679a3424becb6eb0a58b91d7d6fdb37cb"
     },
     {
       "path": "locale/en.json",
@@ -60,7 +60,7 @@
     {
       "path": "package.json",
       "size": 2895,
-      "sha256": "ff0593250b4f130df3df54152260b40c2f4c53d27323acbf7c7ae13db2273298"
+      "sha256": "56b681e0f86cd20ae08485a97b798133f02363cbff9e00ddbf6fd0e001fb1279"
     },
     {
       "path": "src/adapter.js",
@@ -114,8 +114,8 @@
     },
     {
       "path": "src/core/runtime.js",
-      "size": 34191,
-      "sha256": "3e791346b31c1573be1667b1e8bfc8dd7f565f097ca21b0061b4024b69229ccf"
+      "size": 35760,
+      "sha256": "9a60b7b49c6bb7221214fc04e647c6c0ff91796b60fbebad613cf8c00c4e248c"
     },
     {
       "path": "src/core/stats.js",
@@ -129,8 +129,8 @@
     },
     {
       "path": "src/effort.js",
-      "size": 12836,
-      "sha256": "0dc35fdfc1008b7bcf4eb5b26098cc99a1f6942ca9edf500ddbbcce86ba674fb"
+      "size": 13658,
+      "sha256": "c5538791e30f0ea81fae3cb3edc8c9e7856b23aca10fbb7e332ba48e93d31802"
     },
     {
       "path": "src/egress.js",
@@ -139,8 +139,8 @@
     },
     {
       "path": "src/environment.js",
-      "size": 8298,
-      "sha256": "61cf07402d1ad6859e0a7660d9d2529598d784091f27db3838ec5860432a1b24"
+      "size": 9035,
+      "sha256": "cc8a811f897c27830de1baeb2fabf36bfd565fdeb1491ae6744bc673cc58bf24"
     },
     {
       "path": "src/failure.js",
@@ -349,8 +349,8 @@
     },
     {
       "path": "vendor/channel-pack/pack.js",
-      "size": 3188203,
-      "sha256": "44249e618e29a8126681b272bde753cfc7b41f27de330a37b36fa1a34abd293c"
+      "size": 3210749,
+      "sha256": "a84355db81a6b9f62690ea264f92774c8d4292d38453cb6b07e4e2f0d9eb2c64"
     },
     {
       "path": "vendor/channel-pack/qoder-auth-wasm.wasm",
